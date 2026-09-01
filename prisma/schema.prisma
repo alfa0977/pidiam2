@@ -1,0 +1,159 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model PidDrawing {
+  id            String   @id @default(cuid())
+  drawingNumber String   @unique
+  title         String?
+  unit          String?
+  area          String?
+  revision      String   @default("A")
+  status        String   @default("uploaded") // uploaded|processing|review|approved|rejected
+  originalFilePath String
+  processedFilePath String?
+  qualityScore  Float?
+  metadata      String   @default("{}") // JSON
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  components  PidComponent[]
+  connections PidConnection[]
+  dexpiModel  DexpiModel?
+  flowResults FlowResult[]
+  scenarios   Scenario[]
+}
+
+model PidComponent {
+  id            String  @id @default(cuid())
+  pidId         String
+  componentType String
+  dexpiClass    String?
+  tagNumber     String?
+  description   String?
+  bboxX1        Int?
+  bboxY1        Int?
+  bboxX2        Int?
+  bboxY2        Int?
+  positionX     Float?
+  positionY     Float?
+  properties    String  @default("{}") // JSON
+  confidenceScore Float?
+  isVerified    Boolean @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  pid      PidDrawing       @relation(fields: [pidId], references: [id], onDelete: Cascade)
+  states   ComponentState[]
+
+  @@index([pidId])
+  @@index([tagNumber])
+}
+
+model PidConnection {
+  id               String  @id @default(cuid())
+  pidId            String
+  fromComponentId  String
+  toComponentId    String
+  connectionType   String // process|signal|electrical
+  lineSpec         String?
+  pathData         String  @default("[]") // JSON array of {x,y}
+  properties       String  @default("{}")
+  createdAt        DateTime @default(now())
+
+  pid PidDrawing @relation(fields: [pidId], references: [id], onDelete: Cascade)
+
+  @@index([pidId])
+}
+
+model DexpiModel {
+  id               String   @id @default(cuid())
+  pidId            String   @unique
+  dexpiXmlPath     String
+  dexpiVersion     String   @default("1.3")
+  validationStatus String   @default("pending") // pending|valid|invalid
+  validationErrors String   @default("[]") // JSON
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  pid PidDrawing @relation(fields: [pidId], references: [id], onDelete: Cascade)
+}
+
+model ComponentState {
+  id              String    @id @default(cuid())
+  componentId     String
+  stateType       String // valve_position|pump_status|tank_level
+  stateValue      String // JSON
+  confidenceScore Float?
+  inferenceMethod String? // explicit|signal|graph|type_default|override
+  reasoning       String    @default("[]") // JSON array of strings
+  validFrom       DateTime  @default(now())
+  validTo         DateTime?
+
+  component PidComponent @relation(fields: [componentId], references: [id], onDelete: Cascade)
+
+  @@index([componentId, validTo])
+}
+
+model FlowResult {
+  id                   String   @id @default(cuid())
+  pidId                String
+  calculationTimestamp DateTime @default(now())
+  solverVersion        String   @default("hardy-cross-1.0")
+  convergenceAchieved  Boolean  @default(false)
+  iterations           Int      @default(0)
+  results              String   @default("{}") // JSON FlowSolution
+  assumptions          String   @default("{}")
+
+  pid PidDrawing @relation(fields: [pidId], references: [id], onDelete: Cascade)
+
+  @@index([pidId])
+}
+
+model Scenario {
+  id                String   @id @default(cuid())
+  name              String
+  description       String?
+  pidId             String?
+  difficultyLevel   String   @default("beginner")
+  initialStates     String   @default("{}") // JSON
+  events            String   @default("[]") // JSON
+  learningObjectives String  @default("[]") // JSON
+  quizzes           String   @default("[]") // JSON QuizQuestion[]
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  pid  PidDrawing?   @relation(fields: [pidId], references: [id], onDelete: SetNull)
+  runs ScenarioRun[]
+}
+
+model ScenarioRun {
+  id          String    @id @default(cuid())
+  scenarioId  String
+  traineeName String    @default("anonymous")
+  startedAt   DateTime  @default(now())
+  completedAt DateTime?
+  score       Float?
+  userActions String    @default("[]") // JSON
+  results     String?   // JSON
+
+  scenario Scenario @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  action     String
+  entityType String
+  entityId   String
+  oldValues  String?
+  newValues  String?
+  timestamp  DateTime @default(now())
+
+  @@index([entityType, entityId])
+}
