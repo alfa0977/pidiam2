@@ -120,7 +120,7 @@ function NavList({
 }) {
   return (
     <nav aria-label="Main navigation" className="flex-1 space-y-1 overflow-y-auto px-3 py-2">
-      {NAV.map((item) => {
+      {NAV.map((item, idx) => {
         const active = view === item.key;
         return (
           <button
@@ -128,6 +128,7 @@ function NavList({
             type="button"
             onClick={() => onNavigate(item.key)}
             aria-current={active ? "page" : undefined}
+            title={`${item.label} (key ${idx + 1})`}
             className={cn(
               "flex w-full items-center gap-3 rounded-md border-l-[3px] px-3 py-2.5 text-sm transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               active
@@ -137,6 +138,17 @@ function NavList({
           >
             <item.icon className="h-4 w-4 shrink-0" aria-hidden />
             {item.label}
+            <span
+              aria-hidden
+              className={cn(
+                "ml-auto rounded border px-1.5 font-mono text-[10px] leading-4 tabular-nums",
+                active
+                  ? "border-primary/40 text-primary/80"
+                  : "border-border text-muted-foreground/70",
+              )}
+            >
+              {idx + 1}
+            </span>
           </button>
         );
       })}
@@ -271,6 +283,32 @@ function Shell() {
     setMobileOpen(false);
   }, []);
 
+  // global keyboard shortcuts: digits 1–9 jump between views
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      )
+        return;
+      const idx = Number.parseInt(e.key, 10);
+      if (Number.isInteger(idx) && idx >= 1 && idx <= NAV.length) {
+        const item = NAV[idx - 1];
+        if (item) {
+          e.preventDefault();
+          navigate(item.key);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [navigate]);
+
   // scroll to top when switching views
   React.useEffect(() => {
     window.scrollTo({ top: 0 });
@@ -291,7 +329,7 @@ function Shell() {
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r bg-card md:flex">
         <Logo />
         <NavList view={view} onNavigate={navigate} />
-        <div className="border-t p-4 text-[11px] leading-relaxed text-muted-foreground">
+        <div className="mt-auto whitespace-nowrap border-t p-4 text-[11px] leading-relaxed text-muted-foreground">
           <p>DEXPI 1.3 · ISA-5.1</p>
           <p>ISO 10628 symbols</p>
         </div>
@@ -395,7 +433,7 @@ function Shell() {
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
             <p>PIDIAM v1.0 · DEXPI 1.3 · ISA-5.1 · ISO 10628</p>
             <p>
-              {NAV.length} views ·{" "}
+              {NAV.length} views · keys 1–9 ·{" "}
               {queryClient.getQueryCache().getAll().length} cached queries
             </p>
           </div>

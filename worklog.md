@@ -71,3 +71,40 @@ Stage Summary:
 - 契约状态:与 2-a 已实测对齐(detections PUT 全量符号列表含 id 透传、what-if `{solution,changed}` 解包、states `{componentId,patch}`、runs spec 载荷、validate/analytics 双路径回退);未发现 types.ts 需要改动的字段错位
 - 根配置小改:package.json lint 脚本、next.config.ts(去死键)、tsconfig(exclude skills)、新增 tsconfig.lint.json — 均已记入,供主 agent 复核
 - 残留小项:动画/场景视图依赖 timeline duration_s(后端已供);model 视图 Meta 版本号取自 XML 头;浏览器 dev 缓存投毒仅影响长驻测试会话
+
+---
+Task ID: 3
+Agent: main (Z.ai Code)
+Task: 集成 QA — agent-browser 全视图走查 + VLM 视觉审查 + 样式/功能增强 + 全链路验证
+
+Work Log:
+- subagent 系统故障排查:full-stack-developer 类型持续空响应/超时 → 改用 general-purpose + 规格外置文件(agent-tasks/task-2a.md, task-2b.md)成功并行执行
+- 两个 agent 均发现此前中断运行留下的半成品并审计补全(此前"失败"的调用实际已开始写码)
+- 2-a 验证:db:seed(3 图纸/28 组件/30 连接/2 场景/4 runs)、全部 API 200、what-if 求解器真实收敛(Q=0.0237 m³/s 基线;HV-101 关→0.0002+干转警告)、SCORM zip 通过 python zipfile 校验、tsc 0 错误
+- 2-b 验证:9 视图全部渲染、TraineeRunner E2E 走通(quiz 答对/alarm ACK/成绩保存入库)、tsc/lint 通过
+- 主 agent QA:agent-browser 逐视图走查 9 视图 0 控制台错误;flow 视图沙箱实时重解验证(关 HV-101 → 4 条警告实时出现);runner 完整跑通 30s(quiz 正确→36 分→Save run→API 确认入库);states override 验证(OVERRIDE 徽章+推理链覆盖+recalculate 恢复);review 符号点击→修正面板(真实鼠标坐标点击)
+- VLM 视觉走查:dashboard 9/10、review 9/10、runner 8.5/10、mobile PASS
+- 三处样式修复:① pid-canvas 标签 slate-300+10px+600 字重+paintOrder 描边光晕 ② 侧栏 footer mt-auto+nowrap ③ runner 右列 xl:sticky+内部滚动
+- 新功能:全局数字键 1-9 视图快捷切换(输入框内不触发)+ 导航项序号徽标 + 页脚提示(浏览器实测:按 6 → #/flow ✓)
+- lint/tsc 全绿;QA 截图归档 download/pidiam-qa-20260901/
+
+Stage Summary:
+- PIDIAM 全栈重建完成并通过 QA:9 视图真实数据、Hardy Cross 求解器、动态流重解、SCORM 1.2 导出、响应式(移动端 PASS)
+- 本轮强制项达成:样式改进 3 处(VLM 驱动)+ 新功能(动态流重解为头部功能,另加键盘导航)
+
+---
+Task ID: 4
+Agent: main (Z.ai Code)
+Task: 交付收尾 — worklog 三段式更新 + git 提交
+
+## 1. 当前项目状态描述/评估
+Sandbox 于本轮开始时被完全重置(源码/依赖/DB 全丢),PIDIAM 已从零完成全栈重建:Next.js 16.3.4 单页应用(hash 路由 9 视图)+ Prisma/SQLite + 20 个 API 路由 + 领域服务库(模拟检测/DEXPI 1.3/图分析/状态推断/Hardy Cross 水力学/动画数据/SCORM ZIP)+ 种子数据(CW-LOOP-201 冷却水回路:14 组件/15 工艺+5 信号连接)。dev server 3000 端口存活(双 fork 模式)。QA 全绿:tsc 0 错误、lint 0、agent-browser 9 视图 0 控制台错误、VLM 视觉 9/9/8.5/移动端 PASS、SCORM zip 完整性校验通过。
+
+## 2. 本轮目标/完成修改/验证结果
+- 目标:灾难恢复重建 + 上期遗留首选功能「场景运行器动态流重解」+ 强制样式/功能改进
+- 完成:① 重建全部(Task 1 bootstrap / 2-a 后端 / 2-b 前端,并行 subagent) ② 动态流重解双入口:flow 视图 what-if 沙箱(防抖 300ms+基线 diff 着色)与 TraineeRunner 设备面板(每次切换→POST /flow/what-if→动画速度/方向实时变化+警告横幅+toast)③ 样式修复 3 处(VLM 发现:标签对比度/侧栏截断/runner 右列裁剪)④ 新功能:1-9 快捷键导航 ⑤ 验证:runner 跑通 30s 得分 36 并入库(API 复验)、HV-101 关闭→流量 0.0237→0.0002 m³/s+干转警告、states override/recalculate 往返、review 修正面板交互
+- 工程处置:subagent 故障(空响应/超时)→ 规格外置 + general-purpose 类型串并行调度;git 恢复点两提交
+
+## 3. 未解决问题/风险 + 下期优先级
+- 风险:① 求解器为单主环 Hardy Cross(T-321 多环/泵曲线交点未实现,当前拓扑下单环精确) ② 检测为 mock(T-110 真实 YOLO 训练属 TRAINING-DEFERRED) ③ WebSocket 实时处理进度未做(前端用模拟步进器代替) ④ 无认证/角色(依赖 NextAuth 可后续加) ⑤ lint 为 tsc 替代方案(Next 16 移除 next lint,ESLint 规则未跑) ⑥ agent-browser 长会话 Chromium 缓存偶发(新会话正常)
+- 下期优先级建议:1) 多环管网求解器+泵曲线交点(T-321 规格校验用例) 2) review 画布 zoom/pan(react-zoom-pan-pinch 或自研) 3) WebSocket mini-service 处理进度桥(3003 端口) 4) 认证与角色矩阵 5) scenario builder 可视化编辑器

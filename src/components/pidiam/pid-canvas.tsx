@@ -66,7 +66,7 @@ const COL = {
   line: "#64748b", // slate-500 — process lines
   signal: "#94a3b8", // slate-400 — signal lines
   faint: "#475569", // slate-600 — zero-flow lines
-  label: "#94a3b8",
+  label: "#cbd5e1", // slate-300 — tag/label text (readable on blueprint)
   ok: "#10b981", // emerald-500
   warn: "#f59e0b", // amber-500
   warnSoft: "#fcd34d", // amber-300
@@ -345,9 +345,14 @@ const PidSymbol = React.memo(function PidSymbol(props: SymbolProps) {
           x={x}
           y={y + ext.h / 2 + (valve && valve.state === "partial" ? 20 : 13)}
           textAnchor="middle"
-          fontSize={9}
+          fontSize={10}
+          fontWeight={600}
           fill={selected ? COL.warnSoft : COL.label}
           fontFamily="var(--font-mono)"
+          paintOrder="stroke"
+          stroke={COL.fill}
+          strokeWidth={2.5}
+          strokeLinejoin="round"
         >
           {comp.tag}
         </text>

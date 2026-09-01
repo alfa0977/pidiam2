@@ -619,7 +619,7 @@ export function TraineeRunner({
         </div>
 
         {/* right column: equipment + results */}
-        <div className="space-y-4">
+        <div className="space-y-4 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto xl:pr-1">
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-sm">
