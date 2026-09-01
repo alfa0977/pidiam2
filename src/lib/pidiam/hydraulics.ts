@@ -408,3 +408,169 @@ export function solveFlow(
     pump_head_m: Number(pumpHeadM.toFixed(3)),
   };
 }
+
+// ─── Pump-curve / system-curve sampling (T-320d visualization) ──────
+
+/** One sampled (Q, H) point. Q in m³/s, H in meters of head. */
+export interface CurvePoint {
+  q: number;
+  h: number;
+}
+
+/** A named curve with sampled points. */
+export interface CurveSeries {
+  label: string;
+  kind: "pump" | "pump_combined" | "pump_single_ref" | "system";
+  points: CurvePoint[];
+}
+
+/** Curves payload for the flow view chart (T-320d). */
+export interface FlowCurves {
+  mode: "single" | "dual" | "none";
+  /** Sampled curves, 2–3 series. */
+  series: CurveSeries[];
+  /** The solver's operating point (exact, from the Hardy Cross solution). */
+  operating_point: { q: number; h: number };
+  /** Axis extents for the chart. */
+  q_max: number;
+  h_max: number;
+}
+
+const CURVE_Q_MAX = 0.05;
+const CURVE_SAMPLES = 40;
+
+/**
+ * Sample pump and system curves under the given overrides.
+ *
+ * - Single-pump mode: pump A curve H = H₀ − c·Q² and system curve
+ *   Σh(shared path + branch A) evaluated at total flow Q.
+ * - Dual-pump mode: combined parallel curve H = H₀ − c·(Q/2)² (identical
+ *   pumps, each carrying Q/2) plus a dashed single-pump reference; system
+ *   curve uses the exact parallel-branch equilibrium (bisection on the
+ *   branch head so Q_A(h) + Q_B(h) = Q).
+ */
+export function buildFlowCurves(
+  components: readonly SeedComponent[],
+  overrides?: Record<string, FlowOverride>,
+): FlowCurves {
+  const tags = new Set(components.map((c) => c.tag));
+  if (REQUIRED_TAGS.some((t) => !tags.has(t))) {
+    return {
+      mode: "none",
+      series: [],
+      operating_point: { q: 0, h: 0 },
+      q_max: CURVE_Q_MAX,
+      h_max: 34,
+    };
+  }
+
+  const k = effectiveKValues(components, overrides);
+  const pumps = effectivePumps(components, overrides);
+  const solution = solveFlow(components, [], overrides);
+
+  const pumpA = SEED_HYDRAULICS.pumps.find((p) => p.tag === "P-101A");
+  const pumpB = SEED_HYDRAULICS.pumps.find((p) => p.tag === "P-101B");
+  const h0 = pumpA?.shutoffHeadM ?? 32;
+  const cA = pumpA?.coefficient ?? 4800;
+  const cB = pumpB?.coefficient ?? 4800;
+  const dual = pumps["P-101A"] === true && pumps["P-101B"] === true;
+  const anyPump = pumps["P-101A"] || pumps["P-101B"];
+
+  // head loss helpers bound to current effective K (override-aware)
+  const h = (segId: string, flow: number): number => {
+    const spec = segById.get(segId);
+    return spec ? segmentHead(spec, k[segId], flow) : 0;
+  };
+  const shared = (q: number): number =>
+    h(SEG.suction, q) + h(SEG.headerFv, q) + h(SEG.headerE, q) + h(SEG.return, q);
+  const branchA = (q: number): number =>
+    h(SEG.suctionValve, q) + h(SEG.dischPa, q) + h(SEG.checkPa, q);
+  const branchB = (q: number): number =>
+    h(SEG.branchHv, q) + h(SEG.branchPb, q) + h(SEG.branchCheck, q);
+
+  // invert a branch: given head h_x, find flow q where branchLoss(q) = h_x
+  const branchFlow = (
+    loss: (q: number) => number,
+    hX: number,
+  ): number => {
+    let lo = 0;
+    let hi = CURVE_Q_MAX * 2;
+    for (let i = 0; i < 40; i += 1) {
+      const mid = (lo + hi) / 2;
+      if (loss(mid) < hX) lo = mid;
+      else hi = mid;
+    }
+    return (lo + hi) / 2;
+  };
+
+  const series: CurveSeries[] = [];
+
+  if (dual) {
+    // combined parallel pump curve: each pump carries Q/2
+    series.push({
+      label: "2 pumps in parallel (combined)",
+      kind: "pump_combined",
+      points: sampleCurve((q) => Math.max(0, h0 - cA * (q / 2) * (q / 2))),
+    });
+    series.push({
+      label: "Single pump (reference)",
+      kind: "pump_single_ref",
+      points: sampleCurve((q) => Math.max(0, h0 - cA * q * q)),
+    });
+    series.push({
+      label: "System curve (parallel branches)",
+      kind: "system",
+      points: sampleCurve((q) => {
+        // find branch head h_x such that Q_A(h_x) + Q_B(h_x) = q
+        let lo = 0;
+        let hi = 200;
+        for (let i = 0; i < 50; i += 1) {
+          const mid = (lo + hi) / 2;
+          const total =
+            branchFlow(branchA, mid) + branchFlow(branchB, mid);
+          if (total < q) lo = mid;
+          else hi = mid;
+        }
+        const hX = (lo + hi) / 2;
+        return shared(q) + hX;
+      }),
+    });
+  } else if (anyPump) {
+    series.push({
+      label: "Pump curve (running pump)",
+      kind: "pump",
+      points: sampleCurve((q) =>
+        Math.max(0, h0 - (pumps["P-101A"] ? cA : cB) * q * q),
+      ),
+    });
+    series.push({
+      label: "System curve (branch line-up)",
+      kind: "system",
+      points: sampleCurve((q) => {
+        if (pumps["P-101A"]) return shared(q) + branchA(q);
+        return shared(q) + branchB(q);
+      }),
+    });
+  }
+
+  return {
+    mode: dual ? "dual" : anyPump ? "single" : "none",
+    series,
+    operating_point: {
+      q: solution.total_flow_m3s ?? 0,
+      h: solution.pump_head_m ?? 0,
+    },
+    q_max: CURVE_Q_MAX,
+    h_max: Math.ceil((h0 + 2) / 2) * 2,
+  };
+}
+
+function sampleCurve(fn: (q: number) => number): CurvePoint[] {
+  const pts: CurvePoint[] = [];
+  for (let i = 0; i <= CURVE_SAMPLES; i += 1) {
+    const q = (CURVE_Q_MAX * i) / CURVE_SAMPLES;
+    const hv = fn(q);
+    pts.push({ q: Number(q.toFixed(6)), h: Number(hv.toFixed(3)) });
+  }
+  return pts;
+}

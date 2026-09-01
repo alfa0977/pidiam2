@@ -47,6 +47,8 @@ export const pidKeys = {
   graph: (id: string, level: string) => ["pids", id, "graph", level] as const,
   states: (id: string) => ["pids", id, "states"] as const,
   flow: (id: string) => ["pids", id, "flow"] as const,
+  curves: (id: string, overrides?: StateOverrides) =>
+    ["pids", id, "curves", overrides ?? null] as const,
   animation: (id: string, overrides?: StateOverrides) =>
     ["pids", id, "animation", overrides ?? null] as const,
   validation: (id: string) => ["pids", id, "validation"] as const,
@@ -135,6 +137,39 @@ export function useFlow(id: string | null) {
         "flow",
         "solution",
       ]),
+    enabled: notEmpty(id),
+    staleTime: STALE,
+  });
+}
+
+/** Pump-curve / system-curve samples for the flow chart (T-320d). */
+export interface CurvePoint {
+  q: number;
+  h: number;
+}
+
+export interface CurveSeries {
+  label: string;
+  kind: "pump" | "pump_combined" | "pump_single_ref" | "system";
+  points: CurvePoint[];
+}
+
+export interface FlowCurves {
+  mode: "single" | "dual" | "none";
+  series: CurveSeries[];
+  operating_point: { q: number; h: number };
+  q_max: number;
+  h_max: number;
+}
+
+export function useFlowCurves(id: string | null, overrides?: StateOverrides) {
+  return useQuery({
+    queryKey: pidKeys.curves(id ?? "", overrides),
+    queryFn: async () =>
+      api<FlowCurves>(EP.flowCurves(id ?? ""), {
+        method: "POST",
+        body: JSON.stringify({ overrides: overrides ?? {} }),
+      }),
     enabled: notEmpty(id),
     staleTime: STALE,
   });

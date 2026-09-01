@@ -28,6 +28,7 @@ export const EP = {
   flow: (id: string) => `/api/v1/pids/${id}/flow`,
   solveFlow: (id: string) => `/api/v1/pids/${id}/flow/solve`,
   whatIf: (id: string) => `/api/v1/pids/${id}/flow/what-if`,
+  flowCurves: (id: string) => `/api/v1/pids/${id}/flow/curves`,
   animation: (id: string, overrides?: StateOverrides) =>
     `/api/v1/pids/${id}/animation${
       overrides && Object.keys(overrides).length > 0
