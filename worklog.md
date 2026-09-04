@@ -108,3 +108,21 @@ Sandbox 于本轮开始时被完全重置(源码/依赖/DB 全丢),PIDIAM 已从
 ## 3. 未解决问题/风险 + 下期优先级
 - 风险:① 求解器为单主环 Hardy Cross(T-321 多环/泵曲线交点未实现,当前拓扑下单环精确) ② 检测为 mock(T-110 真实 YOLO 训练属 TRAINING-DEFERRED) ③ WebSocket 实时处理进度未做(前端用模拟步进器代替) ④ 无认证/角色(依赖 NextAuth 可后续加) ⑤ lint 为 tsc 替代方案(Next 16 移除 next lint,ESLint 规则未跑) ⑥ agent-browser 长会话 Chromium 缓存偶发(新会话正常)
 - 下期优先级建议:1) 多环管网求解器+泵曲线交点(T-321 规格校验用例) 2) review 画布 zoom/pan(react-zoom-pan-pinch 或自研) 3) WebSocket mini-service 处理进度桥(3003 端口) 4) 认证与角色矩阵 5) scenario builder 可视化编辑器
+
+---
+Task ID: 5
+Agent: main (Z.ai Code)
+Task: 用户报障修复 — Flow 视图双 hydration 错误(`<p>` 嵌套 `<div>`)
+
+## 1. 当前项目状态描述/评估
+用户在 Flow(Hydraulics)视图报告两条控制台错误:① `<p> cannot contain a nested <div>` ② `<div> cannot be a descendant of <p>`(hydration 风险)。根因定位:`kpi-card.tsx` 将 `value: React.ReactNode` 渲染进 `<p>`,而 flow-view「Solver」KPI 传入的 `<Badge>` 组件渲染为 `<div>`(偏离上游 shadcn/ui 的 `<span>` 实现)→ 非法 HTML 嵌套。全局排查确认其余 `<p>` 仅含文本/span/Lucide svg(合法 phrasing content),无同类隐患。
+
+## 2. 本轮目标/完成修改/验证结果
+- 修改 ①:`src/components/ui/badge.tsx` — Badge 由 `<div>` 改为 `<span>`(`HTMLSpanElement` 类型,对齐上游 shadcn/ui;`inline-flex` class 在 span 上表现完全一致,且 span 为合法 phrasing content,可在任意 `<p>` 内安全使用,全应用范围消除此类嵌套风险)
+- 修改 ②:`src/components/pidiam/kpi-card.tsx` — `value` 包装元素由 `<p>` 改为 `<div>`(防御性:value 接受任意 ReactNode,可能含块级 UI;label/sub 保持 `<p>`)
+- 验证:tsc 0 错误;全库正则扫描 0 处 `<p>` 内块级元素;agent-browser 打开 `#/flow` 控制台 0 错误(修复前 2 条);数据加载后复查仍 0 错误;VLM 截图审查 3/3 PASS(Solver 卡绿色「Converged」胶囊正常、Total flow 0.024/Pump head 29.30/Iterations 3 数值正常、布局无 glitch);9 视图全量回归 sweep(dashboard/digitize/review/model/states/animation/scenarios/analytics/flow)控制台全程 0 错误;health API OK
+- 产物:QA 截图 `download/pidiam-qa-flow-fix.png`;git 提交(Task 5)
+
+## 3. 未解决问题/风险 + 下期优先级
+- 风险(沿袭):① 单主环 Hardy Cross(T-321 多环+泵曲线交点未实现) ② 检测为 mock v1.2 ③ WebSocket 处理进度桥未做(模拟步进器) ④ 无认证/角色 ⑤ dev.log 无持久文件(本环境 server 直接跑在 pts,以 health API + agent-browser console 为准)
+- 下期优先级建议:1) 多环管网求解器+泵曲线交点 2) review 画布 zoom/pan 3) WebSocket mini-service(3003)实时处理进度 4) 认证与角色矩阵 5) scenario builder 可视化编辑器
