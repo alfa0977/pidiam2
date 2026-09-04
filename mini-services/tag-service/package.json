@@ -1,0 +1,13 @@
+{
+  "name": "pidiam-tag-service",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PIDIAM live tag bridge (T-533) — socket.io tag-value simulation service bridging solver output to live DCS-style feeds",
+  "scripts": {
+    "dev": "bun --hot index.ts",
+    "start": "bun index.ts"
+  },
+  "dependencies": {
+    "socket.io": "^4.8.3"
+  }
+}
