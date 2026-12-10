@@ -126,3 +126,28 @@ Task: 用户报障修复 — Flow 视图双 hydration 错误(`<p>` 嵌套 `<div>
 ## 3. 未解决问题/风险 + 下期优先级
 - 风险(沿袭):① 单主环 Hardy Cross(T-321 多环+泵曲线交点未实现) ② 检测为 mock v1.2 ③ WebSocket 处理进度桥未做(模拟步进器) ④ 无认证/角色 ⑤ dev.log 无持久文件(本环境 server 直接跑在 pts,以 health API + agent-browser console 为准)
 - 下期优先级建议:1) 多环管网求解器+泵曲线交点 2) review 画布 zoom/pan 3) WebSocket mini-service(3003)实时处理进度 4) 认证与角色矩阵 5) scenario builder 可视化编辑器
+
+---
+Task ID: 6
+Agent: main (Z.ai Code)
+Task: 全面错误排查与修复 — 「find possible errors, list them and resolve them」(trace 1a261bafb924e139)
+
+## 1. 当前项目状态描述/评估
+排查时发现两轮 cron 自动提交(ef0ee68 / bdf0e69,268 文件 +28k 行)在项目内植入了一整套**从未接入、且与真实 Prisma schema 不匹配**的并行层:根目录 `src/components/pidiam/*-view.tsx`(与 `views/` 重复)、`lib/pidiam/{services,build-solver,model-from-db,process,seed,live-tags}.ts`、`pidiam-store.ts`(zustand)、5 个新 API 路由、tag-service probe 脚本——全部引用不存在的 `*Json` 字段名(schema 实为 `metadata/stateValue/events/results/userActions`)与未安装依赖(date-fns/recharts/zustand/socket.io)。同时 dev server 进程假死(监听 3000 但请求 10s 超时),`bun run lint` 退出码 2(此前以管道掩盖误判为 0)。**tsc 真实错误 ≈130 条**。
+
+## 2. 本轮目标/完成修改/验证结果
+错误清单(按严重度)与处置:
+- **E1 运行时·5 条可达 500 路由**(`use-pidiam`→`pidiam-api.ts` 在用户动作时调用):`scenarios/[id]/run`(eventsJson/userId/userActionsJson/resultsJson)、`components/[id]/state`(stateValueJson/reasoningJson/oldValuesJson)、`pids/[id]/status`(metadataJson)、`pids/[id]/approve`(依赖不存在的 services.approveDrawing)、`seed`(依赖坏的 seed.ts)→ **全部按真实 schema 重写**:run 路由用 `readJsonBody` 判别联合 + `parseJsonColumn` + scoreRun + 审计;state 路由 PUT/DELETE + 审计;status 读 `metadata.pipeline` + componentCount;approve 用 repo/states/dexpi/hydraulics/storage 实现「verify all → 推断缺失状态(保留 override)→ DEXPI 导出+校验 → 水力求解 → approved + 审计」;seed 幂等(count>0 直接返回,否则子进程执行 `prisma/seed.ts`)
+- **E2 死代码层(≈40 文件)**:经 import 图逐文件核验(保留 live 的 status-pill/view-props/kpi-card/skeleton/view-header/pid-canvas/4 badges/stat-table/api-client)后 `git rm` 9 个根视图 + common/ + symbols/ + live-tag-feed + 7 个坏 lib + 5 个孤儿 lib(synthetic/schematic/tag-parser/rng/templates)+ 2 个 tag-service probe
+- **E3 未声明依赖(25 个)**:`src/components/ui/*` 全套 shadcn 组件引用 @radix-ui/* ×16、cmdk、vaul、recharts、cmdk、input-otp、react-hook-form、next-themes 等均未在 package.json → `bun add` 安装;并按组件生成时的 API 线**钉版** recharts@2.15.4 / react-day-picker@9 / react-resizable-panels@2.1.9(v3/v10/v4 为破坏性大版本)
+- **E4 dialog.tsx 缺 `showCloseButton`**(command.tsx 传入报 TS2322)→ 对齐上游 shadcn 增加可选 prop(默认 true)
+- **E5 死配置**:`tailwind.config.ts`(Tailwind 3 残留,引用未安装的 tailwindcss-animate,Tailwind 4 CSS-first 不读取)→ 删除;tsconfig `exclude` 增加 `examples`/`mini-services`(独立项目/参考 demo,与既有 `skills` 排除同理)
+- **E6 仓库卫生**:.next/ 656 个构建缓存 + tool-results/ 12 + 3 个 .log + tsbuildinfo 被 cron 提交入库 → `git rm --cached` + 重写 .gitignore(db/ 数据文件按惯例继续跟踪以跨 sandbox 重置)
+- **E7 dev server 假死**:kill next-server/next dev → 双 fork `setsid nohup bun run dev` 重启(351ms Ready,3003 tag-service 保留)
+- **E8 样式缺陷(VLM 发现)**:Hydraulics KPI 行 `xl:grid-cols-5` 在 1280px 过窄,Max residual 值被截成「0.00…」→ 改为 `sm:2 / xl:3 / 2xl:5`
+- 验证:`bun run lint` 与全量 `tsc --noEmit` 均 **exit 0**(≈130→0);API sweep 13 条读 + 9 条写全部 200(seed 幂等 created:false;override PUT→DELETE 往返;run 入库 trainee=qa-sweep;approve→approved+converged+dead-leg 警告;what-if HV-101 closed→0.0237→0.00018 m³/s、泵扬程 32 m、4 警告;SCORM zip 校验 OK);agent-browser 9 视图 console/page errors 0;VLM 桌面 Dashboard PASS、移动端 390px PASS、1280 修复后 5 卡全可读
+- 产物:`download/pidiam-qa-{sweep-dashboard,flow-1280-fixed,flow-mobile}.png`;git 提交(Task 6)
+
+## 3. 未解决问题/风险 + 下期优先级
+- 风险:① cron 自动轮次可绕过验证直接提交大体积未集成代码(本轮即例证),建议下轮起 cron 提交前强制 `bun run lint` 门禁 ② `pidiam-api.listScenarios` 类型声明 `{scenarios}` 但路由返回裸数组(运行期由 hook 兼容,属类型漂移) ③ `examples/websocket/*` 依赖 socket.io 未装(参考 demo,已排除出 tsc) ④ lint 实为 tsc(Next 16 无 next lint,ESLint 规则未跑) ⑤ 单环 Hardy Cross / 检测 mock / 无认证(沿袭)
+- 下期优先级建议:1) cron 提交 lint 门禁 + worklog 强制校验 2) 修 pidiam-api 类型漂移(scenarios 裸数组) 3) 多环求解器+泵曲线交点 4) review 画布 zoom/pan 5) WebSocket 进度桥(3003)

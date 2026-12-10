@@ -229,7 +229,7 @@ export function FlowView({ pidId }: PidiamViewProps) {
       {/* summary cards */}
       <section
         aria-label="Solution summary"
-        className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5"
       >
         <KpiCard
           icon={Zap}

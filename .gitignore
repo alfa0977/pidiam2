@@ -1,2 +1,20 @@
-skills/
+# dependencies
 node_modules/
+
+# next.js build output / cache
+.next/
+out/
+*.tsbuildinfo
+
+# environment
+.env
+.env*.local
+
+# tool outputs, logs, OS junk
+skills/
+examples/node_modules/
+mini-services/*/node_modules/
+tool-results/
+*.log
+.DS_Store
+*.swp

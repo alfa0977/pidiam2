@@ -1,15 +1,38 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { internalError, notFound } from "@/lib/pidiam/http";
+import { parseJsonColumn } from "@/lib/pidiam/repo";
 
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  const d = await db.pidDrawing.findUnique({ where: { id } });
-  if (!d) return NextResponse.json({ error: "not found" }, { status: 404 });
-  let pipeline: Record<string, unknown> = {};
+export const dynamic = "force-dynamic";
+
+type RouteParams = { params: Promise<{ id: string }> };
+
+/**
+ * GET /api/v1/pids/{id}/status — pipeline status for progress polling.
+ * `pipeline` is read from the drawing's metadata JSON column (`.pipeline`).
+ */
+export async function GET(_req: Request, { params }: RouteParams) {
   try {
-    pipeline = JSON.parse(d.metadataJson || "{}").pipeline ?? {};
-  } catch {
-    pipeline = {};
+    const { id } = await params;
+    const d = await db.pidDrawing.findUnique({ where: { id } });
+    if (!d) return notFound(`drawing ${id} not found`);
+
+    const meta = parseJsonColumn<Record<string, unknown>>(d.metadata, {});
+    const pipeline = isRecord(meta.pipeline) ? meta.pipeline : {};
+    const componentCount = await db.pidComponent.count({ where: { pidId: id } });
+
+    return NextResponse.json({
+      id: d.id,
+      status: d.status,
+      pipeline,
+      qualityScore: d.qualityScore,
+      componentCount,
+    });
+  } catch (err) {
+    return internalError(err);
   }
-  return NextResponse.json({ id: d.id, status: d.status, pipeline, qualityScore: d.qualityScore });
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
 }
