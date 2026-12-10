@@ -151,3 +151,20 @@ Task: 全面错误排查与修复 — 「find possible errors, list them and res
 ## 3. 未解决问题/风险 + 下期优先级
 - 风险:① cron 自动轮次可绕过验证直接提交大体积未集成代码(本轮即例证),建议下轮起 cron 提交前强制 `bun run lint` 门禁 ② `pidiam-api.listScenarios` 类型声明 `{scenarios}` 但路由返回裸数组(运行期由 hook 兼容,属类型漂移) ③ `examples/websocket/*` 依赖 socket.io 未装(参考 demo,已排除出 tsc) ④ lint 实为 tsc(Next 16 无 next lint,ESLint 规则未跑) ⑤ 单环 Hardy Cross / 检测 mock / 无认证(沿袭)
 - 下期优先级建议:1) cron 提交 lint 门禁 + worklog 强制校验 2) 修 pidiam-api 类型漂移(scenarios 裸数组) 3) 多环求解器+泵曲线交点 4) review 画布 zoom/pan 5) WebSocket 进度桥(3003)
+
+---
+Task ID: 7
+Agent: main (Z.ai Code)
+Task: 用户报障「sandbox only shows a z icon / no program running」— dev server 消失根因分析与自愈
+
+## 1. 当前项目状态描述/评估
+用户预览只见沙箱占位页:3000 端口无进程(仅 3003 tag-service 存活),`dev.log` 为空、无 OOM 记录——Task 6 中以双 fork 启动的 Next dev server(pid 2910)在 21:10 后被沙箱侧静默回收(非崩溃)。排查排除:cron webDevReview(job 359737)`run_count=0`、状态 Disabled(exec limits exceeded),从未执行;`.zscripts/start.sh` 为发布脚本只杀自身子进程,21:21 的 `.zscripts/*` 变更只是沙箱同步脚本。原始由 zcode-driver 托管的 server 在 19:35 启动、Task 6 中因假死被我 kill 后 driver 未重新拉起,此后无任何 supervisor 负责 3000。附带发现:长寿命 agent-browser 会话回放了已删除 `process.ts` 的**陈旧 Turbopack 缓存报错**(文件实际不存在、git 树干净)。
+
+## 2. 本轮目标/完成修改/验证结果
+- 新增 `scripts/keep-alive.sh`(start-only 看门狗):每 10s 探测 TCP :3000;**仅当端口无监听且无 next 进程**时清理 `.next/dev` 陈旧缓存并以 `setsid nohup` 双 fork 拉起 `bun run dev`(PPID→init,与存活的 tag-service 同等生命周期);**永不 kill**,天然无重复实例;dev.log 5MB 轮转。启动方式:`( cd /home/z/my-project && setsid nohup scripts/keep-alive.sh >/dev/null 2>&1 </dev/null & )`,停止:`pkill -f scripts/keep-alive.sh`
+- 验证:① 看门狗首轮检测端口空闲→拉起→15s 内 healthy,health 200(9ms) ② **自愈实测**:`kill -9` next-server 模拟回收→~6s 内自动恢复、health 200,`next-server` 实例恰为 1 ③ 全新 agent-browser 会话 Dashboard/Hydraulics console 0 错误、0 page errors(陈旧 process.ts 报错随缓存清除消失)④ 截图 `download/pidiam-qa-dashboard-alive.png` 确认完整渲染(KPI 5/2/2/56、图纸列表、Pipeline health)⑤ 预览面板请求已出现在日志(`GET /api/v1/analytics/dashboard 200`)
+- 附注:agent-browser 内置 Chrome 158 落后稳定版(503 CVE),仅影响无头 QA 浏览器,可择机 `agent-browser install` 升级
+
+## 3. 未解决问题/风险 + 下期优先级
+- 风险:① 看门狗本身若被沙箱回收则回到无 supervisor 状态(与 tag-service 同等风险,实测可跨会话存活);沙箱整机重启时由 harness `dev.sh` 自行拉起 server,无需看门狗 ② 沙箱侧回收机制不可见,根因只能以「自愈」兜底 ③ cron webDevReview 已 Disabled(exec limits),如需继续须重建任务
+- 下期优先级建议:1) 观察看门狗跨小时级存活并记录 2) 重建 webDevReview cron(降低频率/加 lint 门禁) 3) 多环求解器+泵曲线交点 4) review 画布 zoom/pan
