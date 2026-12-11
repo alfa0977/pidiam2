@@ -23,3 +23,6 @@ tool-results/
 db/*.db
 db/storage/
 download/
+
+# runtime pid files
+*.pid
