@@ -27,8 +27,11 @@
  * Topology: process-pipe/hydraulic edges are chained through 2-degree inline
  * items (valves, reducers) between boundaries (equipment, ≥3-way junctions,
  * dead-end items); each chain becomes one PipingNetworkSystem with one
- * PipingNetworkSegment whose single Pipe connection — and the segment itself —
- * reference the start nozzle/node and end item/node. Signal/electrical lines
+ * PipingNetworkSegment — one Pipe connection per chain edge, so the run
+ * runs nozzle → middle items → boundary item with every item entered and
+ * left exactly once (the Proteus segment convention pyDEXPI's
+ * segment_linear_order rule checks), and the segment itself references the
+ * first hop's source and the last hop's target. Signal/electrical lines
  * between two instrument functions become SignalConveyingFunctions nested
  * under the source function.
  *
@@ -37,8 +40,8 @@
  * `validateDexpi` re-builds the native file, structurally checks it (root is
  * Model with an EngineeringModel, PlantModel present, references resolve,
  * ShapeUsage shapes resolve, ConnectorLines end on NodePositions, segment
- * refs match their connection, every type string in KNOWN_CLASSES) and merges
- * those violations with the drawing's engineering product rules.
+ * refs match their first/last connection, every type string in KNOWN_CLASSES)
+ * and merges those violations with the drawing's engineering product rules.
  */
 import type { SymbolType, ValidationReport, ValidationViolation } from "./types";
 import type { SeedComponent, SeedConnection } from "./seed-pid";
@@ -517,14 +520,26 @@ interface EndRef {
   nodeId: string;
 }
 
+/** One Pipe connection between two consecutive stations of a segment's run. */
+interface HopPlan {
+  pipeId: string;
+  /** underlying process-pipe edge this hop traverses (diagram Represents). */
+  edgeIdx: number;
+  src: EndRef;
+  tgt: EndRef;
+}
+
 interface ChainPlan {
   idx: number;
   sysId: string;
   segId: string;
-  pipeId: string;
+  /** one Pipe per chain edge, in flow order — the segment's linear run. */
+  hops: HopPlan[];
   segmentNumber: string;
   lineNumber: string;
+  /** segment SourceItem/SourceNode — the first hop's source end. */
   src: EndRef;
+  /** segment TargetItem/TargetNode — the last hop's target end. */
   tgt: EndRef;
   items: string[]; // inline item tags, in walk order
 }
@@ -546,8 +561,8 @@ interface NativePlan {
   pifs: { comp: SeedComponent; id: string }[];
   /** source PIF id → signal conveying functions. */
   signals: Map<string, { srcId: string; tgtId: string }[]>;
-  /** pipe-edge idx → index of the conceptual chain containing it. */
-  edgeChain: Map<number, number>;
+  /** pipe-edge idx → Pipe object id of the hop traversing it. */
+  pipeByEdge: Map<number, string>;
   /** connections-array idx → pipe-edge idx (process lines only). */
   edgeIdxByConnIdx: Map<number, number>;
   /** `${equipmentTag}#${edgeIdx}` → nozzle plan. */
@@ -733,7 +748,7 @@ function planConceptual(
   };
 
   const chainPlans: ChainPlan[] = [];
-  const edgeChain = new Map<number, number>();
+  const pipeByEdge = new Map<number, string>();
 
   for (const chain of chains) {
     const kindA = endKind(chain.endA);
@@ -741,11 +756,37 @@ function planConceptual(
     if (kindA === null || kindB === null) continue; // non-representable end
     if (!rootHasEquipment.has(find(chain.endA))) continue; // no equipment anywhere
 
-    const firstEdge = chain.edges[0];
-    const lastEdge = chain.edges[chain.edges.length - 1];
+    const firstEdge = chain.edges[0] as number;
+    const lastEdge = chain.edges[chain.edges.length - 1] as number;
     const chainIdx = chainPlans.length;
 
-    const endRef = (tag: string, kind: "equipment" | "item", edgeIdx: number): EndRef => {
+    // stations along the run in flow order: endA, every shared middle, endB
+    const stations: string[] = [chain.endA];
+    for (let k = 0; k + 1 < chain.edges.length; k++) {
+      const a = edges[chain.edges[k] as number];
+      const b = edges[chain.edges[k + 1] as number];
+      const shared = a.to === b.from || a.to === b.to ? a.to : a.from;
+      stations.push(shared);
+    }
+    stations.push(chain.endB);
+
+    // inline items in flow order: dead-end inline terminator at the start,
+    // chain middles, dead-end inline terminator at the end
+    const items: string[] = [];
+    const addItem = (tag: string, edgeIdxs: readonly number[]): void => {
+      ensureItemId(tag);
+      if (!items.includes(tag)) items.push(tag);
+      if (!itemHome.has(tag)) itemHome.set(tag, chainIdx);
+      for (const e of edgeIdxs) ensureItemNode(tag, e);
+    };
+    if (kindA === "item") addItem(chain.endA, [firstEdge]);
+    for (let k = 1; k + 1 < stations.length; k++) {
+      addItem(stations[k] as string, [chain.edges[k - 1] as number, chain.edges[k] as number]);
+    }
+    if (kindB === "item") addItem(chain.endB, [lastEdge]);
+
+    // a run station's end-ref on the hop edge that touches it
+    const stationRef = (tag: string, kind: "equipment" | "item", edgeIdx: number): EndRef => {
       if (kind === "equipment") {
         const nz = ensureNozzle(tag, edgeIdx);
         ensureEquipId(tag);
@@ -755,36 +796,34 @@ function planConceptual(
       if (!itemHome.has(tag)) itemHome.set(tag, chainIdx);
       return { itemId: itemIdByTag.get(tag) as string, nodeId: ensureItemNode(tag, edgeIdx) };
     };
-    const src = endRef(chain.endA, kindA, firstEdge);
-    const tgt = endRef(chain.endB, kindB, lastEdge);
+    const midRef = (tag: string, edgeIdx: number): EndRef => ({
+      itemId: itemIdByTag.get(tag) as string,
+      nodeId: ensureItemNode(tag, edgeIdx),
+    });
 
-    // inline items: chain middles + dead-end inline terminators
-    const items: string[] = [];
-    const addItem = (tag: string, edgeIdxs: readonly number[]): void => {
-      ensureItemId(tag);
-      if (!items.includes(tag)) items.push(tag);
-      if (!itemHome.has(tag)) itemHome.set(tag, chainIdx);
-      for (const e of edgeIdxs) ensureItemNode(tag, e);
-    };
-    for (let k = 0; k + 1 < chain.edges.length; k++) {
-      const a = edges[chain.edges[k]];
-      const b = edges[chain.edges[k + 1]];
-      const shared = a.to === b.from || a.to === b.to ? a.to : a.from;
-      addItem(shared, [chain.edges[k], chain.edges[k + 1]]);
-    }
-    if (kindA === "item") addItem(chain.endA, [firstEdge]);
-    if (kindB === "item") addItem(chain.endB, [lastEdge]);
+    // one Pipe per chain edge — the run flows src → middles… → tgt with every
+    // item entered and left exactly once, so the segment is one linear run
+    // listed in flow order (pyDEXPI segment_linear_order)
+    const hops: HopPlan[] = chain.edges.map((edgeIdx, k) => ({
+      pipeId: ids.next("Pip"),
+      edgeIdx,
+      src: k === 0 ? stationRef(chain.endA, kindA, edgeIdx) : midRef(stations[k] as string, edgeIdx),
+      tgt:
+        k === chain.edges.length - 1
+          ? stationRef(chain.endB, kindB, edgeIdx)
+          : midRef(stations[k + 1] as string, edgeIdx),
+    }));
 
-    for (const e of chain.edges) edgeChain.set(e, chainIdx);
+    for (const hop of hops) pipeByEdge.set(hop.edgeIdx, hop.pipeId);
     chainPlans.push({
       idx: chainIdx,
       sysId: ids.next("Sys"),
       segId: ids.next("Seg"),
-      pipeId: ids.next("Pip"),
+      hops,
       segmentNumber: String(chainIdx + 1).padStart(3, "0"),
       lineNumber: chain.spec ?? `LW-${chainIdx + 1}`,
-      src,
-      tgt,
+      src: (hops[0] as HopPlan).src,
+      tgt: (hops[hops.length - 1] as HopPlan).tgt,
       items,
     });
   }
@@ -861,7 +900,7 @@ function planConceptual(
     actuating,
     pifs,
     signals,
-    edgeChain,
+    pipeByEdge,
     edgeIdxByConnIdx,
     nozzleByEdge,
     itemNodeByEdge,
@@ -928,12 +967,14 @@ function emitPlantModel(x: Xml, depth: number, plan: NativePlan): void {
       x.add(depth + 3, `<Components property="Segments">`);
       x.add(depth + 4, `<Object id="${chain.segId}" type="Plant/Piping.PipingNetworkSegment">`);
       x.add(depth + 5, `<Components property="Connections">`);
-      x.add(depth + 6, `<Object id="${chain.pipeId}" type="Plant/Piping.Pipe">`);
-      x.add(depth + 7, refLine("SourceItem", chain.src.itemId));
-      x.add(depth + 7, refLine("SourceNode", chain.src.nodeId));
-      x.add(depth + 7, refLine("TargetItem", chain.tgt.itemId));
-      x.add(depth + 7, refLine("TargetNode", chain.tgt.nodeId));
-      x.add(depth + 6, `</Object>`);
+      for (const hop of chain.hops) {
+        x.add(depth + 6, `<Object id="${hop.pipeId}" type="Plant/Piping.Pipe">`);
+        x.add(depth + 7, refLine("SourceItem", hop.src.itemId));
+        x.add(depth + 7, refLine("SourceNode", hop.src.nodeId));
+        x.add(depth + 7, refLine("TargetItem", hop.tgt.itemId));
+        x.add(depth + 7, refLine("TargetNode", hop.tgt.nodeId));
+        x.add(depth + 6, `</Object>`);
+      }
       x.add(depth + 5, `</Components>`);
       const ownItems = chain.items.filter(
         (tag) => plan.items.has(tag) && plan.itemHome.get(tag) === chain.idx,
@@ -1224,9 +1265,8 @@ function emitDiagram(
     if (!srcNp || !tgtNp) return;
     const isProcess = PROCESS_LINE_TYPES.has(conn.type);
     const edgeIdx = plan.edgeIdxByConnIdx.get(connIdx);
-    const chainIdx = edgeIdx !== undefined ? plan.edgeChain.get(edgeIdx) : undefined;
     const represents =
-      chainIdx !== undefined ? plan.chains[chainIdx]?.pipeId : plan.plantModelId;
+      (edgeIdx !== undefined ? plan.pipeByEdge.get(edgeIdx) : undefined) ?? plan.plantModelId;
     const path = conn.path.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
     const inner = path.slice(1, Math.max(1, path.length - 1));
     x.add(depth + 2, `<Object type="Core/Diagram.RepresentationGroup">`);
@@ -1619,23 +1659,28 @@ function nativeStructureViolations(xml: string): ValidationViolation[] {
     }
   });
 
-  // segment refs match their connection refs exactly
+  // segment refs match its first/last Pipe connection's refs exactly
   walk(root, (el) => {
     if (el.tag !== "Object" || el.attrs.type !== "Plant/Piping.PipingNetworkSegment") return;
     const conns = kidByProp(el, "Components", "Connections");
     const pipes = conns ? findKids(conns, "Object").filter((o) => o.attrs.type === "Plant/Piping.Pipe") : [];
     if (pipes.length === 0) return;
-    const pipe = pipes[0];
-    for (const prop of ["SourceItem", "SourceNode", "TargetItem", "TargetNode"]) {
+    const first = pipes[0] as XEl;
+    const last = pipes[pipes.length - 1] as XEl;
+    const check = (prop: string, pipe: XEl, which: string): void => {
       const segRefs = refTargets(el, prop);
       const pipeRefs = refTargets(pipe, prop);
       if (segRefs.length !== 1 || pipeRefs.length !== 1 || segRefs[0] !== pipeRefs[0]) {
         err(
           "native_segment_connection_refs",
-          `PipingNetworkSegment ${prop} must match its Pipe connection's ${prop}`,
+          `PipingNetworkSegment ${prop} must match its ${which} Pipe connection's ${prop}`,
         );
       }
-    }
+    };
+    check("SourceItem", first, "first");
+    check("SourceNode", first, "first");
+    check("TargetItem", last, "last");
+    check("TargetNode", last, "last");
   });
 
   return out;
@@ -1808,7 +1853,7 @@ const VALIDATION_META: DexpiMeta = {
  *     produces (root is Model with EngineeringModel, PlantModel present, all
  *     #id references resolve, ShapeUsage shapes resolve, ConnectorLines end
  *     on NodePositions, Diagram has extent + Represents, segment refs match
- *     their connection refs, type strings are in KNOWN_CLASSES).
+ *     their first/last connection refs, type strings are in KNOWN_CLASSES).
  */
 export function validateDexpi(
   components: readonly SeedComponent[],
