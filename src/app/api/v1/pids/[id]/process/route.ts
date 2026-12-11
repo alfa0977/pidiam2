@@ -186,6 +186,7 @@ export async function POST(_req: Request, { params }: RouteParams) {
         unit: pid.drawing.unit ?? "",
         area: pid.drawing.area ?? "",
         revision: pid.drawing.revision,
+        canvas: { width: raster.width, height: raster.height },
       },
       components,
       connections,

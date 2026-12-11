@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { internalError, jsonError, notFound } from "@/lib/pidiam/http";
-import { loadPid } from "@/lib/pidiam/repo";
+import { loadPid, parseJsonColumn } from "@/lib/pidiam/repo";
 import { savePidFile } from "@/lib/pidiam/storage";
 import {
   buildDexpiXml,
@@ -36,7 +36,11 @@ export async function POST(_req: Request, { params }: RouteParams) {
       );
     }
 
-    // ── DEXPI 2.0.1 export from the current rows ─────────────────
+    // ── DEXPI 2.0.1 (native) export from the current rows ─────────
+    const canvas = parseJsonColumn<{ canvas?: { width: number; height: number } }>(
+      pid.drawing.metadata,
+      {},
+    ).canvas;
     const dexpiXml = buildDexpiXml(
       {
         drawingNumber: pid.drawing.drawingNumber,
@@ -44,6 +48,7 @@ export async function POST(_req: Request, { params }: RouteParams) {
         unit: pid.drawing.unit,
         area: pid.drawing.area,
         revision: pid.drawing.revision,
+        canvas,
       },
       pid.components,
       pid.connections,

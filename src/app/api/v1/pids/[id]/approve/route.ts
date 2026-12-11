@@ -7,7 +7,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { internalError, jsonError, notFound } from "@/lib/pidiam/http";
-import { currentStates, effectiveFlowOverrides, loadPid } from "@/lib/pidiam/repo";
+import { currentStates, effectiveFlowOverrides, loadPid, parseJsonColumn } from "@/lib/pidiam/repo";
 import { inferStates } from "@/lib/pidiam/states";
 import { buildDexpiXml, validateDexpi } from "@/lib/pidiam/dexpi";
 import { solveFlow } from "@/lib/pidiam/hydraulics";
@@ -65,6 +65,10 @@ export async function POST(_req: Request, { params }: RouteParams) {
     }
 
     // 3) DEXPI export + validation (regenerated deterministically)
+    const canvas = parseJsonColumn<{ canvas?: { width: number; height: number } }>(
+      pid.drawing.metadata,
+      {},
+    ).canvas;
     const dexpiXml = buildDexpiXml(
       {
         drawingNumber: pid.drawing.drawingNumber,
@@ -72,6 +76,7 @@ export async function POST(_req: Request, { params }: RouteParams) {
         unit: pid.drawing.unit,
         area: pid.drawing.area,
         revision: pid.drawing.revision,
+        canvas,
       },
       pid.components,
       pid.connections,

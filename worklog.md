@@ -268,3 +268,22 @@ Task: SVG 符号/连接器/排版编辑器(Review 之后)+ 编辑后端(PUT line
 ## 3. 未解决问题/风险 + 下期优先级
 - 风险:① 连接线始终画中心-中心直线(存储 path 仅 DEXPI CenterLine 用,拖拽后服务端 path 为空)② agent-browser find 偶发解析到陈旧 ref(本会话遇到一次,重快照后正常,非应用缺陷)③ 编辑器面板属性修改不入 Undo 栈(结构操作才入)④ seed 图纸无底图(1200×800 合成系坐标照常编辑)
 - 下期优先级建议:1) 连接线折点/直角化编辑 2) 多环求解器+泵曲线交点 3) README 重写 4) cron 提交 lint 门禁 5) WebSocket 进度桥
+
+---
+Task ID: 13
+Agent: main (Z.ai Code) + general-purpose subagent (Task 5, DEXPI 2.0.1 native rewrite)
+Task: DEXPI 2.0.1 原生格式重写收尾 — 丢弃 Proteus 4.1.1 方言,输出 pyDEXPI 2.3 / DEXPI Studio 原生读取的 `<Model>` 信息模型(含图形层)
+
+## 1. 当前项目状态描述/评估
+上轮(Task 11/12)导出为 Proteus PID Schema 4.1.1 方言(PlantModel 根 + PlantInformation),pyDEXPI 只能走 legacy 序列化器(弃用警告、Studio 无图形)。本会话 dispatch 的 subagent 通信超时但其工作已全部落盘(经 mtime 核验无并发写入):dexpi.ts 全量重写(1843 行「DEXPI 2.0.1 NATIVE」)、approve/dexpi/export/process 四路由已改接原生导出器、/tmp/dexpi-research 已产出 pidiam_native_2_0_1.xml(125KB)+ SVG 渲染(16KB)。本轮主会话按「mtime 防双写 → 全文审阅 1843 行 → oracle 复测 → 12 张全量重导出 → UI/浏览器回归 → 提交」收尾。
+
+## 2. 本轮目标/完成修改/验证结果
+- **原生信息模型**(buildDexpiXml):根 `<Model name uri>` + 3 个 Import(Core/Plant/Process @ data.dexpi.org/models/2.0.1)+ Core/EngineeringModel{ConceptualModel→Plant/PlantModel, Diagram→Core/Diagram.Diagram, ShapeCatalogues→"PIDIAM"};概念层:设备→Plant/ProcessEquipment.*(每条管边一个 Nozzle+PipingNode)、管边链式行走(2 度内联件穿行、≥3 度/设备为边界)→PipingNetworkSystem→Segment[单 Pipe 连接 + 内联件 + 段/管引用一致]、仪表泡→ProcessInstrumentationFunction(signal/electrical 连接→嵌套 SignalConveyingFunction)、控制阀→ActuatingSystem.OperatedValveReference;图形层:每概念件一个 RepresentationGroup(ShapeUsage→ShapeCatalogue 里 ISA-5.1 风格 Shape[PolyLine/Polygon/Ellipse/Text 原语] + tag 文本 + NodePositions[挂管口/内联节点])、每条连线→ConnectorLine(两端 NodePosition + InnerPoints + 实线/虚线宽)、视觉孤儿件→Represents=PlantModel 兜底组、A3 图框 Border
+- **id 方案**:Ids 唯一铸号(Sym/Vlv/Noz/Pn/Sys/Seg/Pip/Pif/Act/Np/Shp/PlantModel 前缀)全部 NCName 安全,References objects="#id" 全部可解析;validateDexpi 结构校验 19 条 native_* 规则(root=Model、单一 EngineeringModel、无重复 id、引用全解析、ShapeUsage→Shape、ConnectorLine→NodePosition、段引用=管连接引用、类型∈KNOWN_CLASSES 44 类白名单)+ 原工程产品规则(泵吸入/排出、控制阀信号、ISA tag、死端)保留
+- **路由**:approve/dexpi/export/process 均改用 buildDexpiXml+validateDexpi,dexpiVersion="2.0.1";GET /dexpi 存储文件丢失时确定性重生成兜底;?download=1 实测字节级等于落盘工件(SHA-256 一致)
+- **oracle 验证(pyDEXPI 2.3.0,/tmp/dexpi-research/oracle.sh + 本轮新增 oracle2.sh 扫描器)**:12 张图纸全部 POST /export 重导出(14:01)后逐一:root=Model、无 legacy 元素、**load errors=0、mandatory=0、XSD VALID、SVG 渲染成功**(prims 9–94、符号组 2–29;cwloop-201:75 primitives/29 组);仅 6 张完整图纸余 4 条 RECOMMENDED 级 pydexpi_segment_linear_order(段 004/005 起止点,非强制);2 张工程校验 invalid 的用户图(126a837e293e 孤立 SYM-05、airdry-301 泵无出口)为产品规则问题,其原生工件同样全 PASS
+- **回归**:`bun run lint`(tsc strict)0 错误;src 内 Proteus/4.1.1 文案零残留(仅 dexpi.ts 注释准确说明弃用方言);agent-browser 实测 Dashboard→DEXPI model(XML 标签页原生 Model+2.0.1 import、Validation VALID、25 规则)→Review→Editor(工具栏渲染)→Back to review,console errors=0;dev.log 全 200 无运行时错误;KNOWN_CLASSES 44 类对照 pyDEXPI get_dexpi_package_mapping 逐一核验存在
+
+## 3. 未解决问题/风险 + 下期优先级
+- 风险:① 6 张完整图纸余 4 条 RECOMMENDED 级 pydexpi_segment_linear_order 段起止点顺序问题(非强制、不影响加载/XSD/渲染)② reactor/air_cooler 映射到 Vessel/TubularHeatExchanger(DEXPI 2.0.1 无专用类,语义近似)③ db/storage/models//pids/ 为 07:06 旧布局残留(gitignored,无碍)④ 沿袭:单环 Hardy Cross、检测 VLM 方差、无认证
+- 下期优先级建议:1) segment_linear_order 推荐级修复(链起止点按 pyDEXPI 线性序)2) 连接线折点/直角化编辑 3) 多环求解器+泵曲线交点 4) README 重写 + GitHub Actions CI
