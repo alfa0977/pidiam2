@@ -187,3 +187,21 @@ Task: [Plugin:github] 部署到新仓库 https://github.com/alfa0977/pidiam2
 ## 3. 未解决问题/风险 + 下期优先级
 - 风险:① deploy key 私钥仅存沙箱 `/home/z/.ssh/id_ed25519_pidiam`,沙箱重置后需重新生成并在 GitHub 重新授权 ② README.md 仍是 GitHub autoInit 默认占位(「# pidiam2」)③ filter-branch 后历史 SHA 已改写,任何旧的本地克隆须 `git fetch + reset --hard origin/main`(当前无其他克隆,无影响)④ 沿袭:多环求解器、检测 mock、无认证、cron lint 门禁
 - 下期优先级建议:1) 用项目真实简介重写 README(含 9 视图/技术栈/启动步骤) 2) GitHub Actions CI(安装 bun → db:push → db:seed → lint)保护 main 3) cron 提交 lint 门禁 4) 多环求解器+泵曲线交点 5) review 画布 zoom/pan
+
+---
+Task ID: 9
+Agent: main (Z.ai Code)
+Task: 沙箱整机重启后预览失效(3000 无服务)排查与自愈加固
+
+## 1. 当前项目状态描述/评估
+用户报告预览失效。诊断:机器约 07:07 整机重启(uptime 1:38),重启后 3000 端口拒绝连接——tag-service(3003)存活(其 `bun run dev` PID 1246,由沙箱 resume 机制 `.zscripts/dev.sh` 于 07:07 拉起),但主 Next dev server 已死:`.next/dev` 时间戳 07:07 证明 dev.sh 曾拉起主 server,随后崩溃(重启为非干净关机,Turbopack `.next/dev` 缓存损坏是最可能根因;亦可能被 dev.sh trap cleanup 在 wrapper 会话回收时连带 kill)。**Task 7 的看门狗为普通后台进程,能扛沙箱静默回收(不 kill),但扛不住整机重启**——重启后无任何组件负责 3000,预览空白。
+
+## 2. 本轮目标/完成修改/验证结果
+- 恢复:重新拉起看门狗(检测端口空+无 next 进程 → 清 `.next/dev` → 双 fork 拉起)→ ~40s 内 health 200、`GET / 200`;agent-browser 打开 `/` 标题正确、console 0 错误;预览面板 API 请求(scenarios/pids/analytics)全部 200
+- **重启加固(根治)**:① `scripts/keep-alive.sh` 加 flock 单例锁(`/tmp/pidiam-keepalive.lock`,/tmp 重启自清、锁不悬空;实测双实例第二个立即退出) ② `.zscripts/dev.sh` 尾部(现有逻辑不动)追加启动看门狗——沙箱每次开机/resume 都会执行 dev.sh,看门狗由此获得「重启持久性」,主 server 无论启动后因何原因死亡,10s 内自动拉起并顺手清掉损坏缓存
+- 验证:tsc(lint)0 错误;单例锁生效;看门狗 PID 4195 存活且不干扰运行中 server
+- 顺带确认 Task 8 部署最终状态(本会话独立复核):远端 HEAD `fb8f597` = 本地,package.json/hydraulics.ts blob SHA 与本地一致,`git log origin/main..main` 为空——pidiam2 全量在库
+
+## 3. 未解决问题/风险 + 下期优先级
+- 风险:① flock 经 /tmp,若沙箱将 /tmp 挂载为持久卷则锁可能跨重启残留(当前 /tmp 重启清空,无碍)② 看门狗与 dev.sh 的 trap cleanup 理论上可能竞争(dev.sh 退出时 kill DEV_PID,看门狗 10s 后拉起新实例——结果仍是恢复,仅多一次重启)③ deploy key 私钥不随沙箱重建存活
+- 下期优先级建议:1) README 重写(真实简介/9 视图/启动步骤) 2) GitHub Actions CI(lint 门禁) 3) cron 提交 lint 门禁 4) 多环求解器+泵曲线交点 5) review 画布 zoom/pan

@@ -21,6 +21,14 @@ MAX_LOG_BYTES=$((5 * 1024 * 1024))
 
 cd "$PROJECT_DIR" || exit 1
 
+# Singleton guard: only one watchdog instance may run. /tmp is wiped on
+# reboot, so the lock never goes stale across machine restarts.
+exec 9>/tmp/pidiam-keepalive.lock
+if ! flock -n 9; then
+  echo "[keep-alive] another instance holds the lock — exiting" >>"$LOG"
+  exit 0
+fi
+
 log() { echo "[$(date -u +%FT%TZ)] [keep-alive] $*" >>"$LOG"; }
 
 port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$PORT") >/dev/null 2>&1; }
