@@ -51,16 +51,26 @@ export interface PidCanvasOptions {
   paused?: boolean;
 }
 
+/** Optional rasterized-page underlay (pipeline-processed drawings). */
+export interface PidCanvasUnderlay {
+  url: string;
+  width: number;
+  height: number;
+}
+
 export interface PidCanvasProps {
   components: PidCanvasComponent[];
   connections: PidCanvasConnection[];
   options?: PidCanvasOptions;
   className?: string;
+  /** When set, the SVG viewBox matches the rasterized page and the page
+   *  image is rendered as a ghost underlay beneath the symbols. */
+  underlay?: PidCanvasUnderlay | null;
 }
 
 // ─── palette (SVG attribute colors; slate/emerald/amber/rose only) ──
 
-const COL = {
+export const COL = {
   body: "#cbd5e1", // slate-300 — symbol strokes
   fill: "#0f172a", // slate-900 — symbol fills
   line: "#64748b", // slate-500 — process lines
@@ -96,7 +106,7 @@ function valveColor(state: ValveState["state"]): string {
   }
 }
 
-function extents(type: SymbolType): { w: number; h: number } {
+export function extents(type: SymbolType): { w: number; h: number } {
   switch (type) {
     case "atmospheric_tank":
       return { w: 138, h: 180 };
@@ -145,14 +155,14 @@ function isInstrument(type: SymbolType): boolean {
 }
 
 /** ISA tag split: "FT-103" → ["FT", "103"]. */
-function splitTag(tag: string, fallback: string): [string, string] {
+export function splitTag(tag: string, fallback: string): [string, string] {
   const m = /^([A-Za-z]{1,4})\s*-?\s*(\d.*)$/.exec(tag.trim());
   if (m) return [m[1].toUpperCase(), m[2]];
   if (tag.trim()) return [tag.trim().slice(0, 4), ""];
   return [fallback, ""];
 }
 
-function instrumentFallback(type: SymbolType): string {
+export function instrumentFallback(type: SymbolType): string {
   switch (type) {
     case "level_transmitter":
       return "LT";
@@ -361,7 +371,7 @@ const PidSymbol = React.memo(function PidSymbol(props: SymbolProps) {
   );
 });
 
-interface RenderCtx {
+export interface RenderCtx {
   tag: string;
   valve: ValveState | null;
   pump: PumpState | null;
@@ -371,7 +381,7 @@ interface RenderCtx {
   vColor: string;
 }
 
-function renderByType(
+export function renderByType(
   type: SymbolType,
   x: number,
   y: number,
@@ -1074,6 +1084,7 @@ export const PidCanvas = React.memo(function PidCanvas({
   connections,
   options,
   className,
+  underlay,
 }: PidCanvasProps) {
   const rawUid = React.useId();
   const uid = `pc${rawUid.replace(/[^a-zA-Z0-9]/g, "")}`;
@@ -1082,10 +1093,12 @@ export const PidCanvas = React.memo(function PidCanvas({
   const interactive = opts.interactive !== false;
   const minConfidence = opts.minConfidence ?? 0;
   const speedMultiplier = opts.speedMultiplier ?? 1;
+  const vw = underlay ? underlay.width : 1200;
+  const vh = underlay ? underlay.height : 800;
 
   return (
     <svg
-      viewBox="0 0 1200 800"
+      viewBox={`0 0 ${vw} ${vh}`}
       role="img"
       aria-label="P&ID drawing canvas"
       preserveAspectRatio="xMidYMid meet"
@@ -1110,12 +1123,26 @@ export const PidCanvas = React.memo(function PidCanvas({
           </marker>
         ))}
       </defs>
+      {/* rasterized page ghost underlay */}
+      {underlay ? (
+        <image
+          href={underlay.url}
+          x={0}
+          y={0}
+          width={vw}
+          height={vh}
+          opacity={0.35}
+          style={{ filter: "grayscale(1) contrast(0.85)" }}
+          pointerEvents="none"
+          aria-hidden
+        />
+      ) : null}
       {/* click-empty-to-deselect catcher */}
       <rect
         x={0}
         y={0}
-        width={1200}
-        height={800}
+        width={vw}
+        height={vh}
         fill="transparent"
         onClick={() => {
           if (interactive && opts.onSelect) opts.onSelect(null);

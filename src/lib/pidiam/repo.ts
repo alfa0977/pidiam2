@@ -39,6 +39,7 @@ type DrawingRow = {
   revision: string;
   status: string;
   qualityScore: number | null;
+  processedFilePath: string | null;
   metadata: string;
   createdAt: Date;
   updatedAt: Date;
@@ -155,6 +156,7 @@ export async function loadPid(id: string): Promise<LoadedPid | null> {
       revision: drawing.revision,
       status: drawing.status,
       qualityScore: drawing.qualityScore,
+      processedFilePath: drawing.processedFilePath,
       metadata: drawing.metadata,
       createdAt: drawing.createdAt,
       updatedAt: drawing.updatedAt,
@@ -450,6 +452,9 @@ export function detectionFromRows(pid: LoadedPid): DetectionResult {
     from_symbol_idx: indexById.get(row.fromComponentId) ?? null,
     to_symbol_idx: indexById.get(row.toComponentId) ?? null,
     line_spec: row.lineSpec,
+    id: row.id,
+    from_id: row.fromComponentId,
+    to_id: row.toComponentId,
   }));
 
   return {

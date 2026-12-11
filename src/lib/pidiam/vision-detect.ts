@@ -164,7 +164,14 @@ export function parseVisionReply(
  * Run the vision detection on a rasterized page.
  * PNG → base64 data URL (per the VLM skill recommendation: base64 is more
  * reliable than URLs for local files).
+ *
+ * The model occasionally returns a degenerate reply (e.g. a single symbol on
+ * a dense drawing). When that happens the call is retried once and the
+ * better result wins — observed variance on real scanned drawings is high
+ * (1 symbol on a bad pass vs 26 on a good one).
  */
+const MIN_SYMBOLS = 8;
+
 export async function detectPidFromImage(
   png: Buffer,
   width: number,
@@ -174,23 +181,43 @@ export async function detectPidFromImage(
   const zai = await getZai();
   const prompt = buildPrompt(width, height, hints);
   const t0 = Date.now();
-  const res = await zai.chat.completions.createVision({
-    messages: [
-      {
-        role: "user",
-        content: [
-          { type: "text", text: prompt },
-          {
-            type: "image_url",
-            image_url: { url: `data:image/png;base64,${png.toString("base64")}` },
-          },
-        ],
-      },
-    ],
-    thinking: { type: "disabled" },
-  });
-  const content = res.choices?.[0]?.message?.content ?? "";
-  if (!content) throw new Error("vision model returned an empty reply");
-  const { symbols, connections } = parseVisionReply(content, width, height);
-  return { symbols, connections, elapsedMs: Date.now() - t0 };
+  const run = async (): Promise<{
+    symbols: VisionSymbol[];
+    connections: VisionConnection[];
+  }> => {
+    const res = await zai.chat.completions.createVision({
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: prompt },
+            {
+              type: "image_url",
+              image_url: { url: `data:image/png;base64,${png.toString("base64")}` },
+            },
+          ],
+        },
+      ],
+      thinking: { type: "disabled" },
+    });
+    const content = res.choices?.[0]?.message?.content ?? "";
+    if (!content) throw new Error("vision model returned an empty reply");
+    return parseVisionReply(content, width, height);
+  };
+
+  let best: { symbols: VisionSymbol[]; connections: VisionConnection[] } | null = null;
+  const MAX_ATTEMPTS = 3;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    let out: { symbols: VisionSymbol[]; connections: VisionConnection[] };
+    try {
+      out = await run();
+    } catch (err) {
+      if (attempt === 1) throw err; // total failure → text-layer fallback
+      break; // keep the best attempt so far
+    }
+    if (best === null || out.symbols.length > best.symbols.length) best = out;
+    if (best.symbols.length >= MIN_SYMBOLS) break;
+  }
+  const out = best as { symbols: VisionSymbol[]; connections: VisionConnection[] };
+  return { ...out, elapsedMs: Date.now() - t0 };
 }

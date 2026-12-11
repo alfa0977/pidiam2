@@ -205,3 +205,66 @@ Task: 沙箱整机重启后预览失效(3000 无服务)排查与自愈加固
 ## 3. 未解决问题/风险 + 下期优先级
 - 风险:① flock 经 /tmp,若沙箱将 /tmp 挂载为持久卷则锁可能跨重启残留(当前 /tmp 重启清空,无碍)② 看门狗与 dev.sh 的 trap cleanup 理论上可能竞争(dev.sh 退出时 kill DEV_PID,看门狗 10s 后拉起新实例——结果仍是恢复,仅多一次重启)③ deploy key 私钥不随沙箱重建存活
 - 下期优先级建议:1) README 重写(真实简介/9 视图/启动步骤) 2) GitHub Actions CI(lint 门禁) 3) cron 提交 lint 门禁 4) 多环求解器+泵曲线交点 5) review 画布 zoom/pan
+
+---
+Task ID: 10
+Agent: main (Z.ai Code)
+Task: 真实检测管线落地收尾 — 复核 VLM 实测、Review 底图模式、重跑检测入口、VLM 退化响应自适应重试
+
+## 1. 当前项目状态描述/评估
+上轮(会话摘要 Task 10)已完成 process/route.ts 真实管线(ingest→vision→merge→persist→export→states→flow)与 mupdf/sharp 光栅化,但前端未接线、且用户实测报「0 检测」。本轮开局核查:dev.log 显示 `POST /pids/pid-ae077cdcfd73/process 200 in 26.7s`(glm-vision-v1 真实调用),detections API 已返回真实 bbox 符号——0 检测问题实为旧中间版管线产物 + dev server 未重启加载 next.config externals 的复合表象,重启后管线本身可用。真正未闭环的是:Review 画布仍是 1200×800 合成坐标系(无底图)、无重跑入口、真实图纸 VLM 输出方差大(同一 PDF 好 26 符号/坏 1 符号)。
+
+## 2. 本轮目标/完成修改/验证结果
+- **修 loadPid 字段丢失 bug(底图不显示的根因)**:`repo.ts` 的 LoadedPid.drawing 映射漏掉 `processedFilePath`,detections GET 的 canvas 附加条件 `pid.drawing.processedFilePath` 恒 falsy → DrawingRow/loadPid 补该字段后 canvas 正常下发
+- **PidCanvas 底图模式**:新增 `underlay?: {url,width,height}` prop——viewBox 随底图尺寸、`<image>` ghost 渲染(0.35 透明度+灰度滤镜,pointerEvents=none 不挡点击);review-view 从 `det.canvas.pageUrl`(`/api/v1/pids/{id}/image?variant=page`)接线
+- **重跑检测入口**:Review 头部新增「Edit drawing」「Re-run detection」按钮(confirm 确认丢弃手工编辑,useProcessPid 幂等重跑,种子图纸 409 no_source 由 toast 诚实提示)
+- **VLM 退化响应自适应重试**:vision-detect.ts 改为最多 3 次尝试、达到 8 符号即提前收手、保留最优(实测:ae077cdcfd73 好 26/坏 1 的方差下,6f98b04abcf4 重跑 0.1→22 符号/56 文本/6 连接;0e2545b0cb48 4→5 符号+3 连接)
+- **全量重跑用户图纸并重导出**:11 张图纸全部经新 export 路由刷新 DEXPI 2.0.1
+- 验证:agent-browser 实测 Review 底图(viewBox 0 0 2400 1698、image 加载、8 符号/7 线);VLM 视觉审查截图 PASS
+
+## 3. 未解决问题/风险 + 下期优先级
+- 风险:① 该图纸标签为复合串("MB1973 AA521"),mergeExtraction 按 tag 去重会把同标签多实体折叠(实测 26 检测→8 唯一)② 3 次重试上限下极端退化仍可能(1/6/5 符号)但编辑器可人工补全 ③ VLM 每次全图重检测成本 ~15-40s
+- 下期优先级建议:1) 复合标签去重放宽(按 bbox 重叠而非纯 tag) 2) 检测结果逐符号置信度过滤阈值 UI 3) WebSocket 进度桥(3003)显示 vision 阶段进度
+
+---
+Task ID: 11
+Agent: main (Z.ai Code)
+Task: DEXPI 2.0.1(Proteus PID Schema 4.1.1)合规重写 — DEXPI Studio 可打开的正式交换格式
+
+## 1. 当前项目状态描述/评估
+原 dexpi.ts 输出自造 `<DEXPI:model xmlns="…/1.3">` 格式(仅本系统可读),用户在 DEXPI Studio 打不开。研究路径:GitHub code search 定位官方 schema 仓库 `ProteusXML/proteusxml`(ProteusPIDSchema 4.0.1/4.1/4.1.1/4.2)+ 真实 DEXPI 导出示例(pnb P&ID Toolbox 的 E/P/I 系列文件、pyDEXPI、dexpigen)→ 确认 DEXPI 2.0.1 = 无命名空间 PlantModel + Proteus 4.1.1 XSD + sandbox.dexpi.org/rdl 属性 URI 体系。
+
+## 2. 本轮目标/完成修改/验证结果
+- **获取官方 XSD**:`proteus-4.1.1.xsd`(94KB)入仓;libxml2 因 XSD 4.1.1 rc 的 InformationFlow 扩展重复引用 Symbol(非确定内容模型,UPA 违例)拒载 → 本地校验副本 `proteus-patched.xsd` 仅删该重复粒子(经 PlantItem 基类仍可达)
+- **dexpi.ts 全量重写**(~450 行):
+  - 结构:PlantInformation(@Application="DEXPI" @ApplicationVersion="2.0.1" @SchemaVersion="4.1.1")+ Equipment×N(每管口边一个 Nozzle:DefaultNode+process 节点、SubTagName N-k、Tag 前缀/序号/后缀拆分属性)+ PipingNetworkSystem→PipingNetworkSegment×N(CenterLine 折线几何、两端为设备时 nozzle↔nozzle Connection、途经 2 度内联件按序展开为 PipingComponent:阀门/接头/在线仪表=MeasuringElement,FlowIn=1/FlowOut=2 三节点)+ ProcessInstrumentationFunction×N(无管连接的仪表泡,category/number/functions 属性;signal/electrical 连接→嵌套 InformationFlow SignalLineFunction/MeasuringLineFunction,Association 用枚举白名单值)+ 孤立内联件兜底段
+  - 拓扑算法:管边链式行走(经 2 度内联节点)、防环护栏、度≠2 内联端点收编、重复 tag 按 NCName 去重(ID 全部 xsd:ID 合法、IDREF 全部可解析)
+  - validateDexpi 工程规则(泵吸入/排出、控制阀信号、ISA tag、死端)原样保留
+- **版本联动**:process/approve 路由 + prisma default 全部 "2.0.1";model-view/page.tsx 文案更新
+- **验证(lxml XSD)**:合成拓扑(并联泵+三通接头+在线 FT+控制器信号环+重复 tag+孤立件)+ 真实数据(ae077cdcfd73/cwloop-201)全 PASS;11 张存量图纸经新 export 路由重导出后逐一 PASS;下载端点 `?download=1` 返回的落盘文件再验 PASS
+- 工具入仓:`scripts/dexpi-check.ts`(bun 运行,可导任意 pid 校验)+ `scripts/validate_dexpi.py`
+
+## 3. 未解决问题/风险 + 下期优先级
+- 风险:① DEXPI Studio 为闭源桌面工具,沙箱无法实测打开,以「官方 XSD 校验通过 + 结构逐元素对照 P&ID Toolbox 真实导出」为最强可得证据 ② patched XSD 仅删 1 个重复粒子,若 Studio 用更严格校验器可能有别的 rc 瑕疵(未见)③ 仪表→阀门信号以直连 ItemID 表达(完整 DEXPI 应经 ActuatingSystem/OperatedValveReference,属语义简化)④ 未知类的 ComponentClassURI 一律用 sandbox.dexpi.org/rdl/<Class> 惯例
+- 下期优先级建议:1) 用户在 DEXPI Studio 实测反馈迭代 2) ActuatingSystem 完整建模 3) CenterLine 坐标按图纸比例尺换算 mm 4) 图形符号(SHAPE/Curve 层)导出
+
+---
+Task ID: 12
+Agent: main (Z.ai Code) + general-purpose subagent (5-b, editor-view.tsx)
+Task: SVG 符号/连接器/排版编辑器(Review 之后)+ 编辑后端(PUT lines 同步、export 重导出)
+
+## 1. 当前项目状态描述/评估
+用户要求「review 页之后,基于 SVG 的 symbol/connector/formatter 编辑页」。既有 PUT /detections 只支持符号字段修正(且静默丢弃 lines),无编辑画布。方案:主会话先做后端契约与路由接线(保证可编译、API 可用),再以详细规格委托 subagent 单文件实现 editor-view.tsx(1455 行),最后主会话修补 hit-area 细节并全链路 E2E。
+
+## 2. 本轮目标/完成修改/验证结果
+- **契约扩展**:LineDetection 增可选 `id/from_id/to_id`(repo.detectionFromRows 下发);PUT /detections 重写——symbols 支持无 id 创建(含 bbox/position/连接点 properties)、bbox 移动同步 positionX/Y、lines 全量替换语义(按 id 更新/无 id 创建/缺席删除,from_id/to_id 或 legacy idx 解析,类型/引用校验,删除符号级联其连接)
+- **新路由 POST /pids/[id]/export**:从当前 rows 重导出 DEXPI 2.0.1+validate+states+flow(编辑后无需再跑 VLM;无组件 409);EP.exportPid + useExportPid hook
+- **编辑器视图**(#/editor,导航第 4 项 PenTool):工具栏(Select/Connect/Add 三模式、Zoom±/Fit/百分比、Undo、Back to review、Save changes、Generate exports、Re-run detection+confirm);自研 SVG 画布(viewBox 随 rasterized 页、ghost 底图、renderByType 复用 pid-canvas ISA 符号、连接线按类型样式化+12px 命中带、橡皮筋预览);指针拖拽(getScreenCTM 逆变换、4px 点击/拖拽阈值、clamp 画布界、setPointerCapture);侧面板(符号:tag/类型/X/Y/置信度/verified/删除;连接器:from/to/类型/删除;空闲态:快捷键+统计);Undo 快照栈(50)、Delete/Esc/Ctrl+Z 快捷键(输入框聚焦时豁免);SYM-nnn 自动编号;dirty 守卫防 refetch 覆盖未存编辑
+- **主会话修补**:底图 pointerEvents=none + 符号组内全 bbox 透明命中矩形(修复空心图形点击穿透到底图)
+- **接线**:page.tsx(ViewKey/NAV/PID_VIEWS/render、footer「DEXPI 2.0.1 · Proteus 4.1.1」)、review-view(Edit drawing/Re-run detection/underlay)
+- **E2E(agent-browser 实测全链路)**:改 tag→存;Add 放置 SYM-001→存;Connect SYM-001↔S1→存(API 证实 process_pipe);拖拽 junction B(140,559→517,652)→存(bbox 中心吻合);Ctrl+Z 撤销放置;Delete 级联删除符号+其连接→存;Generate exports→落盘 DEXPI 再验 XSD PASS;移动端 390×844 无横向溢出、短页 footer 贴底/长页自然下推;model 视图显示 2.0.1+VALID;VLM 审查编辑器截图 PASS
+- `bun run lint` 0 错误;清除上轮调试残留(DEXPI_XML_Schema.xsd/reference_pid.xml/vlm-*.ts/userpdf-test.ts 均为 404 空壳或一次性脚本,git rm)
+
+## 3. 未解决问题/风险 + 下期优先级
+- 风险:① 连接线始终画中心-中心直线(存储 path 仅 DEXPI CenterLine 用,拖拽后服务端 path 为空)② agent-browser find 偶发解析到陈旧 ref(本会话遇到一次,重快照后正常,非应用缺陷)③ 编辑器面板属性修改不入 Undo 栈(结构操作才入)④ seed 图纸无底图(1200×800 合成系坐标照常编辑)
+- 下期优先级建议:1) 连接线折点/直角化编辑 2) 多环求解器+泵曲线交点 3) README 重写 4) cron 提交 lint 门禁 5) WebSocket 进度桥

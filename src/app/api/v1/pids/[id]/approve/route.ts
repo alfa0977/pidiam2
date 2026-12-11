@@ -83,7 +83,7 @@ export async function POST(_req: Request, { params }: RouteParams) {
       data: {
         pidId: id,
         dexpiXmlPath: dexpiPath,
-        dexpiVersion: "1.3",
+        dexpiVersion: "2.0.1",
         validationStatus: report.valid ? "valid" : "invalid",
         validationErrors: JSON.stringify(report.violations),
       },

@@ -5,6 +5,7 @@ export type ViewKey =
   | "dashboard"
   | "digitize"
   | "review"
+  | "editor"
   | "model"
   | "states"
   | "flow"

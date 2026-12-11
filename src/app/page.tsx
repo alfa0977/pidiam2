@@ -13,6 +13,7 @@ import {
   GraduationCap,
   LayoutDashboard,
   Menu,
+  PenTool,
   Waves,
   X,
 } from "lucide-react";
@@ -29,6 +30,7 @@ import type { ViewKey } from "@/components/pidiam/view-props";
 import { DashboardView } from "@/components/pidiam/views/dashboard-view";
 import { DigitizeView } from "@/components/pidiam/views/digitize-view";
 import { ReviewView } from "@/components/pidiam/views/review-view";
+import { EditorView } from "@/components/pidiam/views/editor-view";
 import { ModelView } from "@/components/pidiam/views/model-view";
 import { StatesView } from "@/components/pidiam/views/states-view";
 import { FlowView } from "@/components/pidiam/views/flow-view";
@@ -42,6 +44,7 @@ const NAV: { key: ViewKey; label: string; icon: typeof LayoutDashboard }[] = [
   { key: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { key: "digitize", label: "Digitize", icon: FileUp },
   { key: "review", label: "Review", icon: Crosshair },
+  { key: "editor", label: "Editor", icon: PenTool },
   { key: "model", label: "DEXPI model", icon: Boxes },
   { key: "states", label: "States", icon: Activity },
   { key: "flow", label: "Hydraulics", icon: Waves },
@@ -54,6 +57,7 @@ const VIEW_TITLES: Record<ViewKey, string> = {
   dashboard: "Dashboard",
   digitize: "Digitize",
   review: "Review detections",
+  editor: "P&ID editor",
   model: "DEXPI model",
   states: "State inference",
   flow: "Hydraulic flow",
@@ -64,6 +68,7 @@ const VIEW_TITLES: Record<ViewKey, string> = {
 
 const PID_VIEWS: ViewKey[] = [
   "review",
+  "editor",
   "model",
   "states",
   "flow",
@@ -330,7 +335,7 @@ function Shell() {
         <Logo />
         <NavList view={view} onNavigate={navigate} />
         <div className="mt-auto whitespace-nowrap border-t p-4 text-[11px] leading-relaxed text-muted-foreground">
-          <p>DEXPI 1.3 · ISA-5.1</p>
+          <p>DEXPI 2.0.1 · ISA-5.1</p>
           <p>ISO 10628 symbols</p>
         </div>
       </aside>
@@ -419,6 +424,7 @@ function Shell() {
               {view === "dashboard" ? <DashboardView {...viewProps} /> : null}
               {view === "digitize" ? <DigitizeView {...viewProps} /> : null}
               {view === "review" ? <ReviewView {...viewProps} /> : null}
+              {view === "editor" ? <EditorView {...viewProps} /> : null}
               {view === "model" ? <ModelView {...viewProps} /> : null}
               {view === "states" ? <StatesView {...viewProps} /> : null}
               {view === "flow" ? <FlowView {...viewProps} /> : null}
@@ -431,7 +437,7 @@ function Shell() {
 
         <footer className="mt-auto border-t px-4 py-3 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-            <p>PIDIAM v1.0 · DEXPI 1.3 · ISA-5.1 · ISO 10628</p>
+            <p>PIDIAM v1.0 · DEXPI 2.0.1 · ISA-5.1 · ISO 10628</p>
             <p>
               {NAV.length} views · keys 1–9 ·{" "}
               {queryClient.getQueryCache().getAll().length} cached queries

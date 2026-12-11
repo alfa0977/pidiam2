@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 type RouteParams = { params: Promise<{ id: string }> };
 
 /**
- * GET /api/v1/pids/[id]/dexpi — DEXPI 1.3 model.
+ * GET /api/v1/pids/[id]/dexpi — DEXPI 2.0.1 model (Proteus 4.1.1).
  * `?download=1` → XML attachment; default → {xml, validation, version}.
  */
 export async function GET(req: Request, { params }: RouteParams) {

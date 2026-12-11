@@ -102,6 +102,10 @@ export interface LineDetection {
   from_symbol_idx: number | null;
   to_symbol_idx: number | null;
   line_spec: string | null;
+  /** Editor extras (persisted PidConnection row id + component references). */
+  id?: string;
+  from_id?: string | null;
+  to_id?: string | null;
 }
 
 /** Rasterized drawing page produced by the digitization pipeline. */

@@ -89,7 +89,7 @@ export function ModelView({ pidId }: PidiamViewProps) {
       <div className="space-y-6">
         <ViewHeader
           title="DEXPI model"
-          description="Inspect, validate and export the DEXPI 1.3 representation."
+          description="Inspect, validate and export the DEXPI 2.0.1 representation."
         />
         <EmptyState
           title="No active drawing"
@@ -129,7 +129,7 @@ export function ModelView({ pidId }: PidiamViewProps) {
     <div className="space-y-4">
       <ViewHeader
         title="DEXPI model"
-        description="DEXPI 1.3 XML representation, ISA-5.1 symbol mapping validation and model metadata."
+        description="DEXPI 2.0.1 XML representation, ISA-5.1 symbol mapping validation and model metadata."
         actions={
           <>
             <Button

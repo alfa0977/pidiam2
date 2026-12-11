@@ -19,6 +19,7 @@ export const EP = {
   pid: (id: string) => `/api/v1/pids/${id}`,
   process: (id: string) => `/api/v1/pids/${id}/process`,
   detections: (id: string) => `/api/v1/pids/${id}/detections`,
+  exportPid: (id: string) => `/api/v1/pids/${id}/export`,
   dexpi: (id: string, download = false) =>
     `/api/v1/pids/${id}/dexpi${download ? "?download=1" : ""}`,
   graph: (id: string, level: string) =>

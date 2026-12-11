@@ -75,7 +75,7 @@ model DexpiModel {
   id               String   @id @default(cuid())
   pidId            String   @unique
   dexpiXmlPath     String
-  dexpiVersion     String   @default("1.3")
+  dexpiVersion     String   @default("2.0.1")
   validationStatus String   @default("pending") // pending|valid|invalid
   validationErrors String   @default("[]") // JSON
   createdAt        DateTime @default(now())

@@ -7,6 +7,8 @@ import {
   Crosshair,
   Eye,
   ListChecks,
+  PenTool,
+  RefreshCw,
   Trash2,
   TriangleAlert,
 } from "lucide-react";
@@ -34,15 +36,16 @@ import { Skeleton } from "@/components/pidiam/skeleton";
 import { EmptyState, type PidiamViewProps } from "@/components/pidiam/view-props";
 import { SYMBOL_TYPES, type SymbolDetection, type SymbolType } from "@/lib/pidiam/types";
 import { formatNumber } from "@/lib/utils";
-import { useDetections, useUpdateDetections } from "@/hooks/use-pidiam";
+import { useDetections, useProcessPid, useUpdateDetections } from "@/hooks/use-pidiam";
 
 const TYPE_LABEL: Record<SymbolType, string> = Object.fromEntries(
   SYMBOL_TYPES.map((t) => [t, t.replace(/_/g, " ")]),
 ) as Record<SymbolType, string>;
 
-export function ReviewView({ pidId }: PidiamViewProps) {
+export function ReviewView({ pidId, navigate }: PidiamViewProps) {
   const detectionsQ = useDetections(pidId);
   const updateDetections = useUpdateDetections();
+  const processPid = useProcessPid();
 
   const [minConf, setMinConf] = React.useState(60);
   const [typeFilter, setTypeFilter] = React.useState<string>("all");
@@ -156,6 +159,19 @@ export function ReviewView({ pidId }: PidiamViewProps) {
     [selectedId, minConf],
   );
 
+  const underlay =
+    det?.canvas && det.canvas.pageUrl
+      ? { url: det.canvas.pageUrl, width: det.canvas.width, height: det.canvas.height }
+      : null;
+
+  function rerunDetection(): void {
+    if (!pidId) return;
+    const ok = window.confirm(
+      "Re-run detection on this drawing? This re-runs the vision pipeline and discards manual edits.",
+    );
+    if (ok) processPid.mutate({ id: pidId });
+  }
+
   if (!pidId) {
     return (
       <div className="space-y-6">
@@ -178,6 +194,27 @@ export function ReviewView({ pidId }: PidiamViewProps) {
         description="Click a symbol to inspect and correct it. Symbols below the confidence threshold are dimmed."
         actions={
           <>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => navigate("editor")}
+              disabled={!pidId}
+            >
+              <PenTool /> Edit drawing
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={rerunDetection}
+              disabled={!pidId || processPid.isPending}
+            >
+              {processPid.isPending ? (
+                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+              ) : (
+                <RefreshCw />
+              )}
+              Re-run detection
+            </Button>
             <Badge variant="slate">
               <ListChecks /> {symbols.length} symbols
             </Badge>
@@ -268,6 +305,7 @@ export function ReviewView({ pidId }: PidiamViewProps) {
                 components={filteredComponents}
                 connections={connections}
                 options={canvasOptions}
+                underlay={underlay}
               />
             )}
           </CardContent>

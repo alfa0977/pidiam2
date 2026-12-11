@@ -315,6 +315,26 @@ export function useUpdateDetections() {
   });
 }
 
+export function useExportPid() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (vars: { id: string }) =>
+      api<unknown>(EP.exportPid(vars.id), { method: "POST" }),
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: ["pids"] });
+      qc.invalidateQueries({ queryKey: pidKeys.pid(vars.id) });
+      qc.invalidateQueries({ queryKey: pidKeys.dexpi(vars.id) });
+      qc.invalidateQueries({ queryKey: pidKeys.states(vars.id) });
+      qc.invalidateQueries({ queryKey: pidKeys.flow(vars.id) });
+      qc.invalidateQueries({ queryKey: pidKeys.validation(vars.id) });
+      toast.success("Exports regenerated", {
+        description: "DEXPI 2.0.1, states and hydraulics rebuilt from the edited drawing.",
+      });
+    },
+    onError: (err: Error) => toast.error(`Export failed: ${err.message}`),
+  });
+}
+
 export function useOverrideState() {
   const qc = useQueryClient();
   return useMutation({
