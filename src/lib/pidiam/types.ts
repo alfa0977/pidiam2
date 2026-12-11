@@ -104,12 +104,24 @@ export interface LineDetection {
   line_spec: string | null;
 }
 
+/** Rasterized drawing page produced by the digitization pipeline. */
+export interface DrawingCanvas {
+  width: number;
+  height: number;
+  source: "pdf" | "image";
+  pages: number;
+  /** API path of the rasterized page image (review-canvas underlay). */
+  pageUrl: string | null;
+}
+
 export interface DetectionResult {
   symbols: SymbolDetection[];
   texts: TextDetection[];
   lines: LineDetection[];
   processing_time_ms: number;
   model_version: string;
+  /** Present for pipeline-processed drawings (absent on seed fixtures). */
+  canvas?: DrawingCanvas;
 }
 
 // ─── State contracts ───────────────────────────────────────────────

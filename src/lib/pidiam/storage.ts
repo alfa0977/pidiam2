@@ -69,6 +69,18 @@ export async function readOriginal(
   }
 }
 
+/** Read a per-drawing artifact (e.g. page-1.png); null when absent. */
+export async function readPidFile(
+  id: string,
+  filename: string,
+): Promise<Buffer | null> {
+  try {
+    return await readFile(path.join(pidDir(id), path.basename(filename)));
+  } catch {
+    return null;
+  }
+}
+
 /** Remove a drawing's whole storage directory (delete cascade). */
 export async function removePidDir(id: string): Promise<void> {
   await rm(pidDir(id), { recursive: true, force: true });

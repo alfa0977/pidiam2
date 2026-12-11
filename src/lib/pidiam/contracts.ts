@@ -141,6 +141,14 @@ export interface DetectionResult {
   lines: LineDetection[];
   processing_time_ms: number;
   model_version: string;
+  /** Present for pipeline-processed drawings (absent on seed fixtures). */
+  canvas?: {
+    width: number;
+    height: number;
+    source: "pdf" | "image";
+    pages: number;
+    pageUrl: string | null;
+  };
 }
 
 // ─── State contracts ────────────────────────────────────────────────────────

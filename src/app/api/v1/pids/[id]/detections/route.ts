@@ -17,13 +17,25 @@ type RouteParams = { params: Promise<{ id: string }> };
 /**
  * GET /api/v1/pids/[id]/detections — the DetectionResult rebuilt from the
  * persisted rows (symbols carry the component id as an extra `id` field).
+ * For pipeline-processed drawings the rasterized-canvas info (`canvas`) is
+ * attached so the review view can render the page image as an underlay.
  */
 export async function GET(_req: Request, { params }: RouteParams) {
   try {
     const { id } = await params;
     const pid = await loadPid(id);
     if (!pid) return notFound(`drawing ${id} not found`);
-    return NextResponse.json(detectionFromRows(pid));
+    const result: DetectionResult = detectionFromRows(pid);
+    const meta = parseJsonColumn<{
+      canvas?: { width: number; height: number; source: "pdf" | "image"; pages: number };
+    }>(pid.drawing.metadata, {});
+    if (meta.canvas && pid.drawing.processedFilePath) {
+      result.canvas = {
+        ...meta.canvas,
+        pageUrl: `/api/v1/pids/${id}/image?variant=page`,
+      };
+    }
+    return NextResponse.json(result);
   } catch (err) {
     return internalError(err);
   }
