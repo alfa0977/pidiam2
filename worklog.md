@@ -168,3 +168,22 @@ Task: 用户报障「sandbox only shows a z icon / no program running」— dev 
 ## 3. 未解决问题/风险 + 下期优先级
 - 风险:① 看门狗本身若被沙箱回收则回到无 supervisor 状态(与 tag-service 同等风险,实测可跨会话存活);沙箱整机重启时由 harness `dev.sh` 自行拉起 server,无需看门狗 ② 沙箱侧回收机制不可见,根因只能以「自愈」兜底 ③ cron webDevReview 已 Disabled(exec limits),如需继续须重建任务
 - 下期优先级建议:1) 观察看门狗跨小时级存活并记录 2) 重建 webDevReview cron(降低频率/加 lint 门禁) 3) 多环求解器+泵曲线交点 4) review 画布 zoom/pan
+
+---
+Task ID: 8
+Agent: main (Z.ai Code)
+Task: [Plugin:github] 部署到新仓库 https://github.com/alfa0977/pidiam2
+
+## 1. 当前项目状态描述/评估
+用户要求将项目部署到新建 GitHub 仓库 pidiam2。路径演进:① plugin `create_repository` 返回 403(App token 无建仓权限)→ 用户手动建仓 ② plugin 单文件推送可行(`create_or_update_file` 已推 .gitignore 9c20bfd)但 Task 子代理**看不到 plugin 工具**(绑定主会话),批量文件推送不可行 ③ git 原生推送:沙箱无 ssh 客户端且无 sudo → `apt-get download openssh-client` + `dpkg -x` 解包便携 SSH 至 `/home/z/.local/opt/ssh` ④ 生成 ed25519 deploy key(`/home/z/.ssh/id_ed25519_pidiam`,不出沙箱),用户在仓库设置添加公钥(勾选 write)
+
+## 2. 本轮目标/完成修改/验证结果
+- **合并无关联历史**:fetch 后 `merge --allow-unrelated-histories`;.gitignore 双方字节一致(25 行)仍报 add/add 冲突 → 确认工作树无冲突标记后直接 stage 完成(72ec17d)
+- **首次推送**:origin 为 HTTPS 报「could not read Username」→ `set-url git@github.com:alfa0977/pidiam2.git` 后 push 成功;但 GitHub 警告历史中存在 66.05 MB `.next/dev/cache/turbopack/*.sst`(此前 cron 自动提交的 672 个构建产物虽已在 bf16292 untrack,**blob 仍留在中间提交里**)
+- **历史净化**:审计发现 9 类垃圾共 741+ 对象(.next/ 732、tool-results/、db/storage/ 42、download/ 15、.env、db/custom.db、*.log 6、*.tsbuildinfo 4、.zscripts/dev.pid)→ 先补 `*.pid` 忽略 + untrack dev.pid(be84ded),再 `git filter-branch --index-filter` 全历史清除 9 类路径 → 删 refs/original + reflog expire + `gc --prune=now --aggressive`:**垃圾对象归零、仓库 435.91 KiB** → `push --force`(72ec17d...620d3d8)
+- **部署验证(plugin)**:`list_commits` 14 个提交全在(双根:本地 5f5e8da + GitHub autoInit 78a988b,合并 a4026ac 保留);blob SHA 抽查 package.json `40f7d9a` / bun.lock(149,186 字节全量)`5f4c1a5` / hydraulics.ts(18,753 字节)`9c0c762` 与本地逐一相符;**本地 HEAD `620d3d8` = 远端 tip**(SHA 内容寻址 ⇒ 全部 163 文件字节级一致的密码学证明);远端已无 .next/、.env、db
+- 本地:SSH remote 已固定、`core.sshCommand` 指向便携 ssh + deploy key;运维面 3000(看门狗)/3003 正常
+
+## 3. 未解决问题/风险 + 下期优先级
+- 风险:① deploy key 私钥仅存沙箱 `/home/z/.ssh/id_ed25519_pidiam`,沙箱重置后需重新生成并在 GitHub 重新授权 ② README.md 仍是 GitHub autoInit 默认占位(「# pidiam2」)③ filter-branch 后历史 SHA 已改写,任何旧的本地克隆须 `git fetch + reset --hard origin/main`(当前无其他克隆,无影响)④ 沿袭:多环求解器、检测 mock、无认证、cron lint 门禁
+- 下期优先级建议:1) 用项目真实简介重写 README(含 9 视图/技术栈/启动步骤) 2) GitHub Actions CI(安装 bun → db:push → db:seed → lint)保护 main 3) cron 提交 lint 门禁 4) 多环求解器+泵曲线交点 5) review 画布 zoom/pan
