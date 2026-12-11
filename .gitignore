@@ -18,3 +18,8 @@ tool-results/
 *.log
 .DS_Store
 *.swp
+
+# runtime database + generated storage + QA screenshots (regenerated via db:push / db:seed / pipeline)
+db/*.db
+db/storage/
+download/
