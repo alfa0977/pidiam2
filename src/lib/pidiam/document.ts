@@ -81,13 +81,29 @@ async function rasterizePdf(data: Buffer): Promise<RasterizedDoc> {
     const pages = doc.countPages();
     if (pages < 1) throw new Error("PDF has no pages");
     const page = doc.loadPage(0);
-    const bounds = page.getBounds();
-    const pageW = bounds.x1 - bounds.x0;
-    const pageH = bounds.y1 - bounds.y0;
+    // getBounds() returns [x0, y0, x1, y1] as a plain array at runtime
+    // (the .d.ts Rect shape is aspirational) — accept both forms.
+    const raw = page.getBounds() as unknown as
+      | [number, number, number, number]
+      | { x0: number; y0: number; x1: number; y1: number };
+    const x0 = Array.isArray(raw) ? raw[0] : raw.x0;
+    const y0 = Array.isArray(raw) ? raw[1] : raw.y0;
+    const x1 = Array.isArray(raw) ? raw[2] : raw.x1;
+    const y1 = Array.isArray(raw) ? raw[3] : raw.y1;
+    const pageW = x1 - x0;
+    const pageH = y1 - y0;
+    if (!Number.isFinite(pageW) || !Number.isFinite(pageH) || pageW <= 1 || pageH <= 1) {
+      throw new Error(
+        `PDF page has an unusable size (${pageW}×${pageH}pt) — it may be corrupt`,
+      );
+    }
     const scale = Math.min(
-      TARGET_MAX_DIM / Math.max(pageW, pageH, 1),
+      TARGET_MAX_DIM / Math.max(pageW, pageH),
       4, // cap: no need beyond ~288 dpi for A-series sheets
     );
+    if (!Number.isFinite(scale) || scale <= 0) {
+      throw new Error(`PDF raster scale resolved to ${scale}`);
+    }
     const matrix = mupdf.Matrix.scale(scale, scale);
     const pix = page.toPixmap(
       matrix,
@@ -96,6 +112,9 @@ async function rasterizePdf(data: Buffer): Promise<RasterizedDoc> {
       true,
     );
     const png = Buffer.from(pix.asPNG());
+    if (png.byteLength === 0 || pix.getWidth() < 2 || pix.getHeight() < 2) {
+      throw new Error("PDF rasterization produced an empty image");
+    }
     const width = pix.getWidth();
     const height = pix.getHeight();
 
@@ -111,6 +130,12 @@ async function rasterizePdf(data: Buffer): Promise<RasterizedDoc> {
           const text = (line.text ?? "").trim();
           const b = line.bbox;
           if (!text || !b) continue;
+          if (
+            !Number.isFinite(b.x) || !Number.isFinite(b.y) ||
+            !Number.isFinite(b.w) || !Number.isFinite(b.h)
+          ) {
+            continue;
+          }
           textLines.push({
             text,
             x: b.x * scale,
