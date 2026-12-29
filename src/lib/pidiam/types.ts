@@ -108,11 +108,11 @@ export interface LineDetection {
   to_id?: string | null;
 }
 
-/** Rasterized drawing page produced by the digitization pipeline. */
+/** Canvas metadata for a drawing (rasterized page or imported DEXPI diagram). */
 export interface DrawingCanvas {
   width: number;
   height: number;
-  source: "pdf" | "image";
+  source: "pdf" | "image" | "dexpi";
   pages: number;
   /** API path of the rasterized page image (review-canvas underlay). */
   pageUrl: string | null;
@@ -128,7 +128,7 @@ export interface DetectionResult {
   canvas?: DrawingCanvas;
 }
 
-// ─── State contracts ───────────────────────────────────────────────
+// ─── State contracts ─────────────────────────────────────────────
 
 export interface ValveState {
   component_id: string;
@@ -285,7 +285,7 @@ export interface ValidationReport {
   checked_rules: string[];
 }
 
-// ─── Graph contracts ───────────────────────────────────────────────
+// ─── Graph contracts ─────────────────────────────────────────────
 
 export interface GraphNode {
   id: string;
