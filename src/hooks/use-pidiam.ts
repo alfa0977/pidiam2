@@ -270,9 +270,13 @@ export function useHealth() {
   return useQuery({
     queryKey: ["health"],
     queryFn: async () => api<unknown>(EP.health()),
-    refetchInterval: 30_000,
-    staleTime: 10_000,
-    retry: 0,
+    refetchInterval: 15_000,
+    staleTime: 5_000,
+    // The sandbox preview can blip while waking up — one dropped poll
+    // must not latch the shell's health dot to red for 30 s. Retry the
+    // transient blips (2 × exponential backoff) and re-poll every 15 s.
+    retry: 2,
+    retryDelay: 2_000,
   });
 }
 
@@ -448,6 +452,34 @@ export function useUploadPid() {
       });
     },
     onError: (err: Error) => toast.error(`Upload failed: ${err.message}`),
+  });
+}
+
+/** Import a native DEXPI 2.0.1 XML → editable circuit (no vision pass). */
+export function useImportDexpi() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (vars: { file: File; drawingNumber?: string }) => {
+      const form = new FormData();
+      form.append("file", vars.file);
+      if (vars.drawingNumber) form.append("drawingNumber", vars.drawingNumber);
+      const res = await api<{
+        pid?: unknown;
+        import?: { symbols?: number; lines?: number };
+      }>(EP.importDexpi(), { method: "POST", body: form });
+      const body = (res ?? {}) as { pid?: unknown; import?: { symbols?: number; lines?: number } };
+      const pid = unwrapObj<PidSummary>(body.pid, ["pid"]);
+      return { pid, counts: body.import ?? {} };
+    },
+    onSuccess: ({ pid, counts }) => {
+      qc.invalidateQueries({ queryKey: ["pids"] });
+      const s = typeof counts.symbols === "number" ? counts.symbols : "?";
+      const l = typeof counts.lines === "number" ? counts.lines : "?";
+      toast.success("DEXPI XML imported", {
+        description: `${s} symbols and ${l} connections ready to edit in the editor.`,
+      });
+    },
+    onError: (err: Error) => toast.error(`DEXPI import failed: ${err.message}`),
   });
 }
 

@@ -39,6 +39,7 @@
     "node_modules",
     "skills",
     "examples",
-    "mini-services"
+    "mini-services",
+    "scripts"
   ]
 }

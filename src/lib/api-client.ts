@@ -17,6 +17,7 @@ export const EP = {
   health: () => "/api/v1/health",
   pids: () => "/api/v1/pids",
   pid: (id: string) => `/api/v1/pids/${id}`,
+  importDexpi: () => "/api/v1/pids/import-dexpi",
   process: (id: string) => `/api/v1/pids/${id}/process`,
   detections: (id: string) => `/api/v1/pids/${id}/detections`,
   exportPid: (id: string) => `/api/v1/pids/${id}/export`,
