@@ -1,11 +1,12 @@
 #!/bin/bash
-# scripts/keep-alive.sh — PIDIAM dev-server keep-alive (start-only watchdog).
+# scripts/keep-alive.sh — PIDIAM dev-server + tag-service keep-alive (start-only watchdog).
 #
-# Every CHECK_INTERVAL seconds it probes TCP :3000. If nothing is listening
-# AND no `next dev` process exists (i.e. not mid-startup), it launches
-# `bun run dev` detached (setsid + nohup, reparented to init) so the server
-# survives tool shells / agent sessions being torn down. It NEVER kills a
-# running server, so duplicate instances are impossible by construction.
+# Every CHECK_INTERVAL seconds it probes TCP :3000 (Next dev) and :3003
+# (tag-service socket.io bridge). If nothing is listening AND no process
+# exists (i.e. not mid-startup), it launches the service detached
+# (setsid + nohup, reparented to init) so they survive tool shells /
+# agent sessions being torn down. It NEVER kills a running server, so
+# duplicate instances are impossible by construction.
 #
 # Launch detached from the project root:
 #   ( cd /home/z/my-project && setsid nohup scripts/keep-alive.sh >/dev/null 2>&1 </dev/null & )
@@ -15,6 +16,8 @@ set -u
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 LOG="$PROJECT_DIR/dev.log"
 PORT="${PORT:-3000}"
+TAG_PORT="${TAG_PORT:-3003}"
+TAG_DIR="$PROJECT_DIR/mini-services/tag-service"
 CHECK_INTERVAL="${CHECK_INTERVAL:-10}"
 SETTLE_SECONDS="${SETTLE_SECONDS:-15}"
 MAX_LOG_BYTES=$((5 * 1024 * 1024))
@@ -32,8 +35,32 @@ fi
 log() { echo "[$(date -u +%FT%TZ)] [keep-alive] $*" >>"$LOG"; }
 
 port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$PORT") >/dev/null 2>&1; }
+tag_port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$TAG_PORT") >/dev/null 2>&1; }
 
 next_running() { pgrep -f "next dev -p|next-server" >/dev/null 2>&1; }
+# The tag-service runs as bare `bun index.ts` (no dir in cmdline), so match
+# bun processes by their working directory instead of a cmdline pattern.
+tag_service_running() {
+  local pid
+  for pid in $(pgrep -f "bun index\.ts" 2>/dev/null); do
+    if [ "$(readlink "/proc/$pid/cwd" 2>/dev/null)" = "$TAG_DIR" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+ensure_tag_service() {
+  if ! tag_port_open && ! tag_service_running; then
+    log "tag-service port $TAG_PORT down and no process — starting it"
+    # node_modules is gitignored: a sandbox recycle leaves it empty.
+    if [ ! -d "$TAG_DIR/node_modules/socket.io" ]; then
+      log "tag-service deps missing — running bun install"
+      (cd "$TAG_DIR" && bun install >>"$LOG" 2>&1)
+    fi
+    ( cd "$TAG_DIR" && setsid nohup bun index.ts >>"$LOG" 2>&1 </dev/null & )
+  fi
+}
 
 rotate_log() {
   local size
@@ -43,8 +70,9 @@ rotate_log() {
   fi
 }
 
-log "watchdog started (port=$PORT, interval=${CHECK_INTERVAL}s, pid=$$)"
+log "watchdog started (port=$PORT, tagPort=$TAG_PORT, interval=${CHECK_INTERVAL}s, pid=$$)"
 while true; do
+  ensure_tag_service
   if ! port_open; then
     if next_running; then
       # server exists but not listening yet (compiling) — do not touch it
@@ -62,6 +90,7 @@ while true; do
       log "dev server not healthy yet (will keep probing)"
     fi
   fi
+  ensure_tag_service
   rotate_log
   sleep "$CHECK_INTERVAL"
 done
